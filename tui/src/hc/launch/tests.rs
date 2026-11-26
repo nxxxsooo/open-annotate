@@ -35,6 +35,49 @@ fn focus_and_background_use_different_launch_args() {
 }
 
 #[test]
+fn a_subagent_peeks_only_when_its_host_pane_and_agent_are_selected() {
+    let layout = json!({"spaces":[{"id":"sp123","machine":null,"tabs":[{"id":"tb123","terminals":[
+        {"terminal":"t14t","pane":"p2","sub_agents":["t15g", "t15h"]}
+    ]}]}]});
+    for (pane, agent, overlays, expected) in [
+        ("p2", "t15g", json!([]), true),
+        ("p2", "t15g", json!(["toast"]), true),
+        ("p2", "t15g", json!(["toast", "layout"]), false),
+        ("p2", "t14t", json!([]), false),
+        ("p2", "t15h", json!([]), false),
+        ("p3", "t15g", json!([]), false),
+    ] {
+        let status =
+            json!({"space":"sp123","tab":"tb123","focused_pane":pane,"overlays":overlays,"agent":agent});
+        let found = placement(&layout, &status, "t15g").expect("listed subagent");
+        assert_eq!(found.focused, expected, "{status}");
+        assert_eq!(found.host, "t14t");
+    }
+}
+
+#[test]
+fn a_background_subagent_uses_verified_host_labels_but_owns_the_reviewer() {
+    let placement =
+        Placement { focused: false, host: "t14t".into(), space: "sp123".into(), tab: "tb123".into() };
+    let matching = labels(&placement, |address| {
+        assert_eq!(address, "t14t", "the subagent has no tab labels");
+        Ok(json!({"labels":{"herdr.space":"sp123","herdr.tab":"tb123"}}))
+    })
+    .expect("host tab matches the app");
+    for facts in [
+        json!({"labels":{"herdr.space":"sp123"}}),
+        json!({"labels":{"herdr.space":"sp123","herdr.tab":"tbMoved"}}),
+    ] {
+        assert!(labels(&placement, |_| Ok(facts)).is_err());
+    }
+    let mut caller = super::super::tests::target();
+    caller.address = "t15g".into();
+    let args = run_args(&caller, &matching, Path::new("/annotate-tui"), Path::new("/stage/ready.json"));
+    assert!(args.windows(2).any(|pair| pair == ["--parent", "t15g"]));
+    assert!(args.windows(2).any(|pair| pair == ["--label", "herdr.tab=tb123"]));
+}
+
+#[test]
 fn peek_retries_only_until_the_terminal_is_seen_or_a_real_error_occurs() {
     let mut calls = 0;
     retry_peek(Duration::from_secs(1), Duration::ZERO, || {

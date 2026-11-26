@@ -18,6 +18,7 @@ const READY: &str = "ready.json";
 #[derive(Debug, PartialEq, Eq)]
 struct Placement {
     focused: bool,
+    host: String,
     space: String,
     tab: String,
 }
@@ -32,20 +33,28 @@ fn placement(layout: &Value, status: &Value, parent: &str) -> Result<Placement> 
             for terminal in
                 tab.get("terminals").and_then(Value::as_array).context("missing Herdr.app terminals")?
             {
-                let owns_pane = terminal.get("terminal").and_then(Value::as_str) == Some(parent);
+                let host = terminal.get("terminal").and_then(Value::as_str);
+                let owns_pane = host == Some(parent);
                 let sub_agent = terminal
                     .get("sub_agents")
                     .and_then(Value::as_array)
                     .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(parent)));
                 if owns_pane || sub_agent {
+                    let host = host.filter(|id| local_address(id)).context("missing local pane host")?;
                     let pane = terminal.get("pane").and_then(Value::as_str).filter(|pane| !pane.is_empty());
-                    let focused = owns_pane
+                    let selected = owns_pane || status.get("agent").and_then(Value::as_str) == Some(parent);
+                    let focused = selected
                         && pane.is_some()
                         && status.get("focused_pane").and_then(Value::as_str) == pane
                         && status.get("space").and_then(Value::as_str) == Some(space_id)
                         && status.get("tab").and_then(Value::as_str) == Some(tab_id)
                         && overlays.iter().all(|id| id.as_str() == Some("toast"));
-                    return Ok(Placement { focused, space: space_id.to_owned(), tab: tab_id.to_owned() });
+                    return Ok(Placement {
+                        focused,
+                        host: host.to_owned(),
+                        space: space_id.to_owned(),
+                        tab: tab_id.to_owned(),
+                    });
                 }
             }
         }
@@ -66,16 +75,11 @@ fn locate_app(parent: &str) -> Result<Placement> {
     placement(&command::json(app, &["ls"])?, &command::json(app, &["status"])?, parent)
 }
 
-fn labels(target: &Target, placement: &Placement) -> Result<[String; 2]> {
-    let facts = terminal(&target.bin, &target.address)?;
+fn labels(placement: &Placement, read_terminal: impl FnOnce(&str) -> Result<Value>) -> Result<[String; 2]> {
+    let facts = read_terminal(&placement.host)?;
     for (key, expected) in [("herdr.space", &placement.space), ("herdr.tab", &placement.tab)] {
-        if let Some(value) = facts.get("labels").and_then(|labels| labels.get(key)) {
-            ensure!(
-                value.as_str() == Some(expected),
-                "Herdr.app and hc disagree on {key} for {}",
-                target.address
-            );
-        }
+        let value = facts.get("labels").and_then(|labels| labels.get(key)).and_then(Value::as_str);
+        ensure!(value == Some(expected), "Herdr.app and hc disagree on {key} for {}", placement.host);
     }
     Ok([format!("herdr.space={}", placement.space), format!("herdr.tab={}", placement.tab)])
 }
@@ -94,8 +98,10 @@ fn run_args(target: &Target, labels: &[String], exe: &Path, ready: &Path) -> Vec
 
 pub(super) fn open(review: &Review) -> Result<String> {
     let target = &review.target;
+    let read_terminal = |address: &str| terminal(&target.bin, address);
     let placement = locate_app(&target.address)?;
-    let label_values = if placement.focused { Vec::new() } else { labels(target, &placement)?.to_vec() };
+    let label_values =
+        if placement.focused { Vec::new() } else { labels(&placement, read_terminal)?.to_vec() };
     let mut handoff = Handoff::new(review)?;
     let ready = handoff.path.join(READY);
     let args = run_args(target, &label_values, &std::env::current_exe()?, &ready);
@@ -105,7 +111,7 @@ pub(super) fn open(review: &Review) -> Result<String> {
     let result = (|| {
         if placement.focused {
             show(&target.address, address, |placement| {
-                let [space, tab] = labels(target, placement)?;
+                let [space, tab] = labels(placement, read_terminal)?;
                 command::json(&target.bin, &["label", "--json", address, &space, &tab]).map(drop)
             })?;
         }
