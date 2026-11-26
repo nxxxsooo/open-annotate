@@ -38,7 +38,8 @@ const USAGE: &str = "usage:
   annotate-tui herdr terminal [--lines N] [--placement P] [--deliver-to <pane>] [--print]
   annotate-tui herdr pane
   annotate-tui herdr hosted-pane
-  annotate-tui last [--host claude|codex|pi|omp|copilot|droid|hermes|opencode] [--pid N] [--session <transcript>]
+  annotate-tui hc last [--terminal <t>] [--newest] [--print]
+  annotate-tui last [--host agy|claude|codex|pi|omp|copilot|droid|hermes|opencode|cmd] [--pid N] [--session <transcript>]
                        [--session-id <id>] [--stdin] [--print] [--pick N] [--newest]";
 
 /// Width the document gets when nothing else is known: gutter + rail + gap subtracted.
@@ -156,6 +157,8 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         }
         Some("config") => show_config(),
         Some("herdr") => herdr_command(args.get(1..).unwrap_or_default()),
+        #[cfg(unix)]
+        Some("hc") => crate::hc::run(args.get(1..).unwrap_or_default()),
         Some("last") => last_command(args.get(1..).unwrap_or_default()),
         Some(flag) if flag.starts_with("--") => anyhow::bail!("unknown flag {flag}\n{USAGE}"),
         Some(_) => interactive(&path(0)?),

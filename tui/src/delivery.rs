@@ -16,6 +16,15 @@ pub(crate) enum DeliveryError {
     Blocked(String),
     /// No agent to send to: pane gone, agent not detected yet, herdr binary missing.
     Unavailable(String),
+    /// The target is not ready; keep the notes pending without changing the clipboard.
+    #[cfg(unix)]
+    Pending(String),
+    /// The operating system rejected the feedback argument before the transport ran.
+    #[cfg(unix)]
+    Oversized(String),
+    /// The transport may already have submitted; it cannot be attempted again in this review.
+    #[cfg(unix)]
+    Unconfirmed(String),
     /// Anything else, with whatever the transport said.
     Failed(anyhow::Error),
 }
@@ -24,6 +33,8 @@ impl std::fmt::Display for DeliveryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Blocked(msg) | Self::Unavailable(msg) => f.write_str(msg),
+            #[cfg(unix)]
+            Self::Pending(msg) | Self::Oversized(msg) | Self::Unconfirmed(msg) => f.write_str(msg),
             Self::Failed(err) => write!(f, "{err:#}"),
         }
     }

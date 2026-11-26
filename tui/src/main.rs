@@ -9,6 +9,8 @@ mod delivery;
 mod doc;
 mod export;
 mod file_search;
+#[cfg(unix)]
+mod hc;
 mod herdr;
 mod keys;
 mod last;

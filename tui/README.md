@@ -213,3 +213,12 @@ passed with theme inheritance, one-key sends, cancellation and captured-session 
 The redundant reviewer repository and local checkout were removed on 2026-10-29 after
 publication verification; recoverable history is retained privately. `tui/` is the sole
 maintained source. Releases follow the repository's [release process](../docs/releasing.md).
+## Herdr.app reply review
+
+Run `annotate-tui hc last` in a local Herdr.app terminal, or pass `--terminal <address>`.
+`--newest` opens the newest reply directly. `--print` emits the resolved agent, session
+and reply as JSON without opening a reviewer or sending feedback. Guessed sessions are
+identified in the reviewer and in the JSON.
+
+The host readers and the basis for the `hc` integration were ported once from
+plannotator-tui v0.12.0 (`bec83aa`, MIT). This repository owns and maintains the code.

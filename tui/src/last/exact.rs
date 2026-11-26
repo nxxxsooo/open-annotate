@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use plannotator_tui_hosts::{Host, claude, codex, copilot, droid, omp, opencode, pi};
+use plannotator_tui_hosts::{
+    Host, antigravity, claude, codex, commandcode, copilot, droid, omp, opencode, pi,
+};
 
 use super::roots::Roots;
 
@@ -17,6 +19,15 @@ pub(super) enum ExactSession {
 pub(super) fn resolve(host: Host, session_id: &str, cwd: &Path, roots: &Roots) -> Result<ExactSession> {
     let id = plannotator_tui_hosts::validate_session_id(session_id)?;
     match host {
+        Host::Antigravity => antigravity::find_transcript_by_id(&roots.antigravity_home, id)?
+            .map(ExactSession::File)
+            .with_context(|| format!("no AGY conversation {id} in {}", roots.antigravity_home.display())),
+        Host::CommandCode => {
+            let projects = roots.commandcode_projects();
+            commandcode::find_transcript_by_id(&projects, cwd, id)?
+                .map(ExactSession::File)
+                .with_context(|| format!("no Command Code session {id} in {}", projects.display()))
+        }
         Host::ClaudeCode => {
             let projects = roots.claude_config.join("projects");
             claude::find_transcript_by_id(&projects, cwd, id)?

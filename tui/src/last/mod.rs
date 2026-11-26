@@ -11,6 +11,9 @@ mod locate;
 mod readers;
 mod roots;
 
+#[cfg(unix)]
+pub(crate) use self::{fallback::Discovery, locate::Located, roots::Roots};
+
 use std::io::Read as _;
 use std::path::PathBuf;
 
@@ -18,6 +21,7 @@ use anyhow::{Context, Result};
 use plannotator_tui_hosts::Message;
 use plannotator_tui_schema::{DocumentSource, Provenance};
 
+#[cfg(not(unix))]
 use self::fallback::Discovery;
 use crate::app::App;
 use crate::cli;
@@ -41,6 +45,62 @@ pub(crate) struct LastOptions {
     pub(crate) pick: usize,
     /// Open the newest message straight away; the picker waits behind `p`.
     pub(crate) newest: bool,
+}
+
+#[cfg(unix)]
+pub(crate) fn locate_hc(
+    options: &LastOptions,
+    host: plannotator_tui_hosts::Host,
+    cwd: &std::path::Path,
+    roots: &Roots,
+) -> Result<Located> {
+    use plannotator_tui_hosts::{Host, Role};
+
+    let skip_turns = matches!(host, Host::OpenCode | Host::ClaudeCode | Host::Pi);
+    let mut request = options.clone();
+    let mut located = locate::locate_in(&request, host, request.session.clone(), cwd, roots)?;
+    if !skip_turns {
+        located.messages.retain(|message| message.role == Role::Assistant);
+        return Ok(located);
+    }
+    // Read past the pick boundary when it cuts a turn. Pin the file/session already chosen.
+    let discovery = located.discovery;
+    request.session = Some(located.transcript.clone());
+    request.session_id.clone_from(&located.session_id);
+    loop {
+        let capped =
+            located.messages.iter().filter(|message| message.role == Role::Assistant).count() >= request.pick;
+        let mut replies = review_turn_replies(located.messages, capped);
+        if !capped || replies.len() >= options.pick {
+            anyhow::ensure!(!replies.is_empty(), "transcript has no replies outside /annotate turns");
+            replies.truncate(options.pick);
+            located.messages = replies;
+            located.discovery = discovery;
+            return Ok(located);
+        }
+        request.pick =
+            request.pick.checked_mul(2).context("too many messages to determine prompt boundaries")?;
+        located = locate::locate_in(&request, host, request.session.clone(), cwd, roots)?;
+    }
+}
+
+#[cfg(unix)]
+fn review_turn_replies(messages: Vec<Message>, capped: bool) -> Vec<Message> {
+    use plannotator_tui_hosts::{Role, is_annotate_prompt};
+
+    let mut replies = Vec::new();
+    let mut turn = Vec::new();
+    for message in messages {
+        match message.role {
+            Role::Assistant => turn.push(message),
+            Role::Human if is_annotate_prompt(&message.text) => turn.clear(),
+            Role::Human => replies.append(&mut turn),
+        }
+    }
+    if !capped {
+        replies.append(&mut turn);
+    }
+    replies
 }
 
 pub(crate) fn run(options: &LastOptions) -> Result<()> {
@@ -158,5 +218,23 @@ mod tests {
         assert_eq!(note, "showing the newest transcript for this folder");
         assert!(!note.contains("Herdr"));
         assert_eq!(discovery_note(Discovery::Session, false).as_deref(), Some("showing the newest session"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn turns_with_annotate_prompts_and_unclassified_trailing_replies_are_excluded() {
+        use plannotator_tui_hosts::Role;
+
+        let m = |role, text: &str| Message { id: text.to_owned(), role, text: text.to_owned(), at: None };
+        let messages = vec![
+            m(Role::Assistant, "Open complete"),
+            m(Role::Assistant, "Opening"),
+            m(Role::Human, "/annotate file.md"),
+            m(Role::Assistant, "Reviewable"),
+            m(Role::Human, "Please explain /annotate"),
+            m(Role::Assistant, "Unknown prompt below pick boundary"),
+        ];
+        let replies = review_turn_replies(messages, true);
+        assert_eq!(replies.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["Reviewable"]);
     }
 }
