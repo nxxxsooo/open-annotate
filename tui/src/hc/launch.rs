@@ -12,6 +12,7 @@ use super::{Review, Target, command, local_address, terminal};
 
 const PEEK_WINDOW: Duration = Duration::from_secs(3);
 const PEEK_PAUSE: Duration = Duration::from_millis(100);
+const APP_CALL_TIMEOUT: Duration = Duration::from_millis(750);
 const COLOURS_SETTLE: Duration = Duration::from_millis(250);
 const READY: &str = "ready.json";
 
@@ -70,9 +71,16 @@ fn field<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
         .with_context(|| format!("missing {key} in terminal placement data"))
 }
 
-fn locate_app(parent: &str) -> Result<Placement> {
-    let app = Path::new("herdr-app");
-    placement(&command::json(app, &["ls"])?, &command::json(app, &["status"])?, parent)
+fn locate_app(app: &Path, parent: &str, deadline: Instant) -> Result<Placement> {
+    let read = |verb| {
+        let output = command::bounded_output(app, &[verb], app_deadline(deadline))?;
+        command::json_output(app, &output)
+    };
+    placement(&read("ls")?, &read("status")?, parent)
+}
+
+fn app_deadline(deadline: Instant) -> Instant {
+    deadline.min(Instant::now() + APP_CALL_TIMEOUT)
 }
 
 fn labels(placement: &Placement, read_terminal: impl FnOnce(&str) -> Result<Value>) -> Result<[String; 2]> {
@@ -97,9 +105,13 @@ fn run_args(target: &Target, labels: &[String], exe: &Path, ready: &Path) -> Vec
 }
 
 pub(super) fn open(review: &Review) -> Result<String> {
+    open_with_app(review, Path::new("herdr-app"))
+}
+
+fn open_with_app(review: &Review, app: &Path) -> Result<String> {
     let target = &review.target;
     let read_terminal = |address: &str| terminal(&target.bin, address);
-    let placement = locate_app(&target.address)?;
+    let placement = locate_app(app, &target.address, Instant::now() + APP_CALL_TIMEOUT * 2)?;
     let label_values =
         if placement.focused { Vec::new() } else { labels(&placement, read_terminal)?.to_vec() };
     let mut handoff = Handoff::new(review)?;
@@ -110,7 +122,7 @@ pub(super) fn open(review: &Review) -> Result<String> {
     ensure!(local_address(address) && address != target.address, "hc did not create a local review terminal");
     let result = (|| {
         if placement.focused {
-            show(&target.address, address, |placement| {
+            show(app, &target.address, address, |placement| {
                 let [space, tab] = labels(placement, read_terminal)?;
                 command::json(&target.bin, &["label", "--json", address, &space, &tab]).map(drop)
             })?;
@@ -127,16 +139,21 @@ pub(super) fn open(review: &Review) -> Result<String> {
     Ok(address.to_owned())
 }
 
-fn show(parent: &str, address: &str, background: impl FnOnce(&Placement) -> Result<()>) -> Result<()> {
+fn show(
+    app: &Path,
+    parent: &str,
+    address: &str,
+    background: impl FnOnce(&Placement) -> Result<()>,
+) -> Result<()> {
     let mut moved = None;
-    retry_peek(PEEK_WINDOW, PEEK_PAUSE, || {
+    retry_peek(PEEK_WINDOW, PEEK_PAUSE, |deadline| {
         // The user's focus may have changed since spawn or the last attempt.
-        let current = locate_app(parent)?;
+        let current = locate_app(app, parent, deadline)?;
         if !current.focused {
             moved = Some(current);
             return Ok(true);
         }
-        peek(address)
+        peek(app, address, deadline)
     })?;
     if let Some(placement) = moved {
         background(&placement)?;
@@ -144,8 +161,12 @@ fn show(parent: &str, address: &str, background: impl FnOnce(&Placement) -> Resu
     Ok(())
 }
 
-fn peek(address: &str) -> Result<bool> {
-    let output = command::output(Path::new("herdr-app"), &["do", "terminal.peek", "--terminal", address])?;
+fn peek(app: &Path, address: &str, deadline: Instant) -> Result<bool> {
+    let output = command::bounded_output(
+        app,
+        &["do", "terminal.peek", "--terminal", address],
+        app_deadline(deadline),
+    )?;
     let detail = command::problem(&output);
     if detail == "no running terminal" || detail == format!("no running terminal \"{address}\"") {
         return Ok(false);
@@ -159,13 +180,17 @@ fn peek(address: &str) -> Result<bool> {
     Ok(true)
 }
 
-fn retry_peek(timeout: Duration, pause: Duration, mut attempt: impl FnMut() -> Result<bool>) -> Result<()> {
-    let started = Instant::now();
+fn retry_peek(
+    timeout: Duration,
+    pause: Duration,
+    mut attempt: impl FnMut(Instant) -> Result<bool>,
+) -> Result<()> {
+    let deadline = Instant::now() + timeout;
     loop {
-        if attempt()? {
+        if attempt(deadline)? {
             return Ok(());
         }
-        ensure!(started.elapsed() + pause < timeout, "Herdr.app did not see the running review terminal");
+        ensure!(Instant::now() + pause < deadline, "Herdr.app did not see the running review terminal");
         std::thread::sleep(pause);
     }
 }

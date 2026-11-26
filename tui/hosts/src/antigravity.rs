@@ -157,7 +157,7 @@ fn newest_with_messages<'a>(app_data: &Path, ids: impl Iterator<Item = &'a str>)
 }
 
 /// Prompts and replies, newest first, through the `n`th newest reply. A reply is a
-/// `PLANNER_RESPONSE` step's `content` as written; a prompt is a `USER_INPUT` step's
+/// completed model `PLANNER_RESPONSE` without tool calls; a prompt is a `USER_INPUT` step's
 /// `content`, wrappers and all (only replies are shown). A line that does not parse, such as
 /// one still being written, is skipped.
 pub fn parse_messages(jsonl: &str, n: usize) -> Vec<Message> {
@@ -183,17 +183,45 @@ pub fn parse_messages(jsonl: &str, n: usize) -> Vec<Message> {
 fn step_message(line: &str) -> Option<Message> {
     let step: Value = serde_json::from_str(line.trim()).ok()?;
     let role = match step.get("type")?.as_str()? {
-        "PLANNER_RESPONSE" => Role::Assistant,
+        "PLANNER_RESPONSE"
+            if step.get("source")?.as_str()? == "MODEL"
+                && step.get("status")?.as_str()? == "DONE"
+                && step.get("tool_calls").and_then(Value::as_array).is_none_or(Vec::is_empty) =>
+        {
+            Role::Assistant
+        }
         "USER_INPUT" => Role::Human,
         _ => return None,
     };
-    let text = step.get("content")?.as_str().filter(|text| !text.trim().is_empty())?;
+    let content = step.get("content").and_then(Value::as_str).unwrap_or_default();
+    let text = if role == Role::Assistant { clean_content(content) } else { content.to_owned() };
+    // Keep even an empty USER_INPUT as a turn boundary.
+    if role == Role::Assistant && text.is_empty() {
+        return None;
+    }
     Some(Message {
         id: step.get("step_index").and_then(Value::as_u64).map(|index| index.to_string()).unwrap_or_default(),
         role,
-        text: text.to_owned(),
+        text,
         at: step.get("created_at").and_then(Value::as_str).map(str::to_owned),
     })
+}
+
+/// Match the JS reader: drop complete Hindsight injection blocks and trim the reply.
+fn clean_content(content: &str) -> String {
+    const OPEN: &str = "<hindsight_";
+    const CLOSE: &str = "</hindsight_";
+    let mut text = String::new();
+    let mut remaining = content;
+    while let Some((before, opening)) = remaining.split_once(OPEN) {
+        let Some((_, body)) = opening.split_once('>') else { break };
+        let Some((_, closing)) = body.split_once(CLOSE) else { break };
+        let Some((_, rest)) = closing.split_once('>') else { break };
+        text.push_str(before);
+        remaining = rest;
+    }
+    text.push_str(remaining);
+    text.trim().to_owned()
 }
 
 /// The local path of a `file://` URI, percent-decoded: `file:///w/a%20b` → `/w/a b`, and the

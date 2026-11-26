@@ -5,11 +5,11 @@ use std::path::PathBuf;
 
 use plannotator_tui_hosts::{antigravity, commandcode, hermes, opencode};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Roots {
     pub(super) home: PathBuf,
     pub(crate) claude_config: PathBuf,
-    pub(super) codex_home: PathBuf,
+    pub(crate) codex_home: PathBuf,
     pub(super) copilot_home: PathBuf,
     pub(super) factory_config: PathBuf,
     pub(crate) antigravity_home: PathBuf,

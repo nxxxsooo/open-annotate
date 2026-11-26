@@ -68,6 +68,9 @@ pub(super) fn locate_in(
         fallback::read(host, options, cwd, roots, pick)?
     };
     if !messages.iter().any(|message| message.role == Role::Assistant) {
+        if host == Host::Antigravity {
+            bail!("no text reply to review in this conversation");
+        }
         bail!("transcript {} has no assistant messages yet", transcript.display());
     }
     let session_id = session_id_for(host, &transcript, options.session_id.as_deref()).or(inferred_id);

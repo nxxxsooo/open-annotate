@@ -1,6 +1,33 @@
 use plannotator_tui_hosts::Host;
+use std::os::unix::fs::PermissionsExt as _;
 
 use super::*;
+
+pub(super) struct StubDir(pub(super) PathBuf);
+
+impl StubDir {
+    #[allow(clippy::expect_used, reason = "tests assert by panicking")]
+    pub(super) fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("annotate-hc-{tag}-{}", std::process::id()));
+        std::fs::create_dir(&dir).expect("fixture directory");
+        Self(dir)
+    }
+
+    #[allow(clippy::expect_used, reason = "tests assert by panicking")]
+    pub(super) fn script(&self, name: &str, body: &str) -> PathBuf {
+        let path = self.0.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\nset -eu\ncd \"${{0%/*}}\"\n{body}\n"))
+            .expect("fixture script");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).expect("executable");
+        path
+    }
+}
+
+impl Drop for StubDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 pub(super) fn target() -> Target {
     Target {
@@ -12,6 +39,7 @@ pub(super) fn target() -> Target {
         agent_pid: 104,
         host: "agy".into(),
         cwd: "/work tree".into(),
+        roots: Roots::from_lookup("/fixture".into(), |_| None),
     }
 }
 

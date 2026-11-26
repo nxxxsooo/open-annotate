@@ -6,88 +6,120 @@ use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
-use plannotator_tui_hosts::{Host, antigravity, claude, codex, validate_session_id};
+use plannotator_tui_hosts::{Host, antigravity, claude, session_id_of, validate_session_id};
 use serde_json::Value;
 
 use super::Target;
 use super::process::Process;
 use crate::last::Roots;
+use crate::process_files;
 
 #[derive(Debug, Default)]
 pub(super) struct Evidence {
     pub(super) id: Option<String>,
     pub(super) path: Option<PathBuf>,
+    pub(super) codex_home: Option<PathBuf>,
 }
 
-pub(super) fn resolve(
+pub(super) fn capture(
     target: &Target,
     agent: &Process<'_>,
     processes: &[Process<'_>],
     host: Host,
     facts: &Value,
-    roots: &Roots,
-    env: &impl Fn(&str) -> Option<OsString>,
+    env: impl Fn(&str) -> Option<OsString>,
 ) -> Result<Evidence> {
-    let env_id = |key| env(key).and_then(|id| id.into_string().ok()).filter(|value| !value.trim().is_empty());
-    let evidence = match host {
-        Host::Antigravity => {
-            let presence = roots.antigravity_home.join("presence");
-            let from_env = env_id(antigravity::CONVERSATION_ENV);
-            let locks = if presence.is_dir() { open_files(agent.pid)? } else { Vec::new() };
-            let mut ids: BTreeSet<_> = locks
-                .iter()
-                .filter_map(|path| {
-                    (path.parent() == Some(presence.as_path()) && path.extension()? == "lock")
-                        .then(|| path.file_stem()?.to_str().map(str::to_owned))
-                        .flatten()
-                })
-                .collect();
-            ensure!(ids.len() < 2, "multiple AGY presence locks for PID {}", agent.pid);
-            let locked = ids.pop_first();
-            ensure!(
-                locked.as_ref().zip(from_env.as_ref()).is_none_or(|(lock, env)| lock == env),
-                "AGY presence and ANTIGRAVITY_CONVERSATION_ID disagree"
-            );
-            Evidence { id: locked.or(from_env), path: None }
+    let mut evidence = live(target, processes, host, facts)?;
+    let hint = match host {
+        Host::Antigravity => Some(antigravity::CONVERSATION_ENV),
+        Host::OpenCode => Some("OPENCODE_SESSION_ID"),
+        Host::Codex => Some("CODEX_THREAD_ID"),
+        _ => None,
+    }
+    .and_then(env)
+    .and_then(|id| id.into_string().ok())
+    .filter(|id| !id.trim().is_empty());
+    if matches!(host, Host::Antigravity | Host::Codex) {
+        ensure!(
+            evidence.id.as_ref().zip(hint.as_ref()).is_none_or(|(live, hint)| live == hint),
+            "live {} session disagrees with the environment hint",
+            host.label()
+        );
+    }
+    if evidence.id.is_none() {
+        evidence.id = hint;
+        if host == Host::OpenCode {
+            evidence.id = opencode_arg(agent.args).map(str::to_owned).or(evidence.id);
+        } else if host == Host::Pi {
+            evidence = pi_session(&target.cwd, agent.args)?;
         }
-        Host::OpenCode => Evidence {
-            id: opencode_record(facts)
-                .or_else(|| opencode_arg(agent.args).map(str::to_owned))
-                .or_else(|| env_id("OPENCODE_SESSION_ID")),
-            path: None,
-        },
-        Host::ClaudeCode => Evidence { id: claude_session(target, agent.pid, processes, roots)?, path: None },
-        Host::Codex => {
-            let paths = open_codex_rollouts(agent.pid)?;
-            let threads: BTreeSet<_> = paths
-                .iter()
-                .filter_map(|path| plannotator_tui_hosts::session_id_of(Host::Codex, path))
-                .collect();
-            ensure!(threads.len() <= 1, "multiple open Codex threads for PID {}", agent.pid);
-            let thread = threads.into_iter().next();
-            let selected = env_id("CODEX_THREAD_ID");
-            ensure!(
-                thread.as_ref().zip(selected.as_ref()).is_none_or(|(open, env)| open == env),
-                "Codex open rollout and CODEX_THREAD_ID disagree"
-            );
-            Evidence { id: thread.or(selected), path: paths.into_iter().max() }
-        }
-        Host::Pi => pi_session(&target.cwd, agent.args)?,
-        _ => bail!("{} is not supported by hc", host.label()),
-    };
+    }
     if let Some(id) = evidence.id.as_deref() {
         validate_session_id(id)?;
     }
     Ok(evidence)
 }
 
-pub(super) fn opencode_record(facts: &Value) -> Option<String> {
+/// Evidence of the current session only. Startup arguments and inherited environment can
+/// identify a transcript at open, but cannot prove the agent still has that session selected.
+pub(super) fn live(
+    target: &Target,
+    processes: &[Process<'_>],
+    host: Host,
+    facts: &Value,
+) -> Result<Evidence> {
+    let pid = target.agent_pid;
+    let id = match host {
+        Host::Antigravity => agy_lock(pid, &target.roots.antigravity_home)?,
+        Host::OpenCode | Host::Pi => reported_session(host, facts),
+        Host::ClaudeCode => claude_session(target, pid, processes, &target.roots)?,
+        Host::Codex => return codex_session(pid, &process_files::codex_rollouts(pid)?),
+        _ => bail!("{} is not supported by hc", host.label()),
+    };
+    Ok(Evidence { id, ..Evidence::default() })
+}
+
+fn agy_lock(pid: u32, home: &Path) -> Result<Option<String>> {
+    let presence = home.join("presence");
+    let locks = if presence.is_dir() { process_files::open_files(pid)? } else { Vec::new() };
+    let mut ids: BTreeSet<_> = locks
+        .iter()
+        .filter(|path| path.parent() == Some(presence.as_path()))
+        .filter_map(|path| path.file_name()?.to_str()?.strip_suffix(".lock").map(str::to_owned))
+        .collect();
+    ensure!(ids.len() < 2, "multiple AGY presence locks for PID {pid}");
+    Ok(ids.pop_first())
+}
+
+fn codex_session(pid: u32, paths: &BTreeSet<PathBuf>) -> Result<Evidence> {
+    let threads: BTreeSet<_> = paths.iter().filter_map(|path| session_id_of(Host::Codex, path)).collect();
+    ensure!(threads.len() <= 1, "multiple open Codex threads for PID {pid}");
+    let homes: BTreeSet<_> = paths
+        .iter()
+        .filter_map(|path| {
+            path.ancestors().find(|dir| dir.file_name().is_some_and(|name| name == "sessions"))?.parent()
+        })
+        .collect();
+    ensure!(homes.len() <= 1, "multiple Codex stores for PID {pid}");
+    Ok(Evidence {
+        id: threads.into_iter().next(),
+        codex_home: homes.into_iter().next().map(Path::to_path_buf),
+        ..Evidence::default()
+    })
+}
+
+fn reported_session(host: Host, facts: &Value) -> Option<String> {
     let status = facts.get("status")?;
-    if let Some(id) = status.get("session_id").and_then(Value::as_str).filter(|id| id.starts_with("ses_")) {
+    let valid = |id: &str| match host {
+        Host::OpenCode => id.starts_with("ses_"),
+        Host::Pi => validate_session_id(id).is_ok(),
+        _ => false,
+    };
+    if let Some(id) = status.get("session_id").and_then(Value::as_str).filter(|id| valid(id)) {
         return Some(id.to_owned());
     }
     let mut records = facts.get("records")?.as_object()?.iter().filter(|(id, record)| {
-        id.starts_with("ses_")
+        valid(id)
             && record.get("app") == status.get("app")
             && record.get("state") == status.get("state")
             && record.get("title") == status.get("title")
@@ -142,54 +174,6 @@ fn claude_session(
     Ok(None)
 }
 
-fn open_codex_rollouts(pid: u32) -> Result<Vec<PathBuf>> {
-    let paths = open_files(pid)?;
-    Ok(paths
-        .into_iter()
-        .filter(|path| {
-            plannotator_tui_hosts::session_id_of(Host::Codex, path).is_some()
-                && path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("rollout-"))
-                && path.extension().is_some_and(|extension| extension == "jsonl")
-                && path.is_file()
-                && !codex::is_subagent(path)
-        })
-        .collect())
-}
-
-#[cfg(target_os = "linux")]
-fn open_files(pid: u32) -> Result<Vec<PathBuf>> {
-    let dir = PathBuf::from(format!("/proc/{pid}/fd"));
-    let entries = std::fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))?;
-    Ok(entries.filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok()).collect())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn open_files(pid: u32) -> Result<Vec<PathBuf>> {
-    names_from_lsof(&["-p", &pid.to_string()])
-}
-
-#[cfg(not(target_os = "linux"))]
-fn names_from_lsof(args: &[&str]) -> Result<Vec<PathBuf>> {
-    let mut fields = vec!["-Fn"];
-    fields.extend(args);
-    let output = super::command::output(Path::new("lsof"), &fields).context("running lsof")?;
-    // lsof exits 1 with no selected files. Warnings such as an unreadable directory are errors.
-    ensure!(
-        output.status.success()
-            || (output.status.code() == Some(1) && output.stdout.is_empty() && output.stderr.is_empty()),
-        "lsof could not verify process files: {}",
-        super::command::problem(&output)
-    );
-    Ok(String::from_utf8(output.stdout)?
-        .lines()
-        .filter_map(|line| line.strip_prefix('n'))
-        .map(PathBuf::from)
-        .collect())
-}
-
 #[cfg(target_os = "linux")]
 pub(super) fn cwd(pid: u32) -> Result<Option<PathBuf>> {
     match std::fs::read_link(format!("/proc/{pid}/cwd")) {
@@ -201,7 +185,7 @@ pub(super) fn cwd(pid: u32) -> Result<Option<PathBuf>> {
 
 #[cfg(not(target_os = "linux"))]
 pub(super) fn cwd(pid: u32) -> Result<Option<PathBuf>> {
-    Ok(names_from_lsof(&["-a", "-p", &pid.to_string(), "-d", "cwd"])?.into_iter().next())
+    Ok(process_files::names_from_lsof(&["-a", "-p", &pid.to_string(), "-d", "cwd"])?.into_iter().next())
 }
 
 fn pi_session(cwd: &Path, command_line: &str) -> Result<Evidence> {
@@ -219,10 +203,10 @@ fn pi_session(cwd: &Path, command_line: &str) -> Result<Evidence> {
     let path = cwd.join(value);
     if path.is_file() {
         let (id, _) = pi_header(&path)?;
-        return Ok(Evidence { id: Some(id), path: Some(path) });
+        return Ok(Evidence { id: Some(id), path: Some(path), ..Evidence::default() });
     }
     ensure!(!value.contains('/'), "Pi session path is not readable: {}", path.display());
-    Ok(Evidence { id: Some(value.to_owned()), path: None })
+    Ok(Evidence { id: Some(value.to_owned()), ..Evidence::default() })
 }
 
 pub(super) fn pi_header(path: &Path) -> Result<(String, PathBuf)> {
@@ -249,11 +233,44 @@ mod tests {
             "ses_other": {"app":"opencode","state":"working","title":"old"},
             "ses_active": record,
         }});
-        assert_eq!(opencode_record(&facts).as_deref(), Some("ses_active"));
+        assert_eq!(reported_session(Host::OpenCode, &facts).as_deref(), Some("ses_active"));
         let ambiguous = json!({"status": record, "records": {"ses_one":record,"ses_two":record}});
-        assert_eq!(opencode_record(&ambiguous), None);
+        assert_eq!(reported_session(Host::OpenCode, &ambiguous), None);
         assert_eq!(opencode_arg("/bin/opencode --session ses_resume"), Some("ses_resume"));
         assert_eq!(opencode_arg("/bin/opencode --continue"), None);
+    }
+
+    #[test]
+    fn codex_pid_evidence_selects_the_whole_thread_from_its_store() {
+        let fixture = super::super::tests::StubDir::new("codex-thread");
+        let id = "01a04583-a848-7b21-a890-f3ed0c9fef05";
+        let folder = fixture.0.join("sessions/2026/08/28");
+        std::fs::create_dir_all(&folder).expect("session directory");
+        let write_rollout = |hour, text| {
+            let path = folder.join(format!("rollout-2026-08-28T{hour}-00-00-{id}.jsonl"));
+            std::fs::write(
+                &path,
+                json!({
+                    "type":"response_item","payload":{"type":"message","role":"assistant",
+                    "content":[{"type":"output_text","text":text}]}
+                })
+                .to_string(),
+            )
+            .expect("rollout");
+            path
+        };
+        write_rollout("09", "first session");
+        let path = write_rollout("10", "resumed");
+        let evidence = codex_session(104, &BTreeSet::from([path])).expect("thread identified");
+        assert_eq!(evidence.id.as_deref(), Some(id));
+        assert_eq!(evidence.codex_home.as_deref(), Some(fixture.0.as_path()));
+        assert!(evidence.path.is_none(), "the open file must not become the only source");
+        let mut target = super::super::tests::target();
+        target.roots.codex_home = evidence.codex_home.expect("rollout store");
+        let located =
+            super::super::locate(&target, Host::Codex, evidence.id, evidence.path).expect("read thread");
+        assert!(located.messages.iter().any(|message| message.text.contains("first session")));
+        assert!(located.messages.iter().any(|message| message.text.contains("resumed")));
     }
 
     #[test]

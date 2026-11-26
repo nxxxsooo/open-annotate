@@ -113,25 +113,8 @@ fn discovery_of(rung: Match) -> Discovery {
 /// Codex keeps its subagents' rollouts (reviews, guardians) open too; those are ignored.
 #[cfg(target_os = "linux")]
 fn find_codex_transcript(pid: u32) -> Result<PathBuf> {
-    let directory = PathBuf::from(format!("/proc/{pid}/fd"));
-    let entries = std::fs::read_dir(&directory)
-        .with_context(|| format!("reading Codex process {pid} descriptors in {}", directory.display()))?;
-    let mut transcripts = std::collections::BTreeSet::new();
-    for entry in entries {
-        let entry = entry.with_context(|| format!("reading {}", directory.display()))?;
-        // Descriptors can close between readdir and readlink.
-        let Ok(path) = std::fs::read_link(entry.path()) else { continue };
-        if path.extension().is_some_and(|extension| extension == "jsonl")
-            && path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("rollout-"))
-            && path.is_file()
-            && !plannotator_tui_hosts::codex::is_subagent(&path)
-        {
-            transcripts.insert(path);
-        }
-    }
+    // Standalone `--pid` selects a single file; hc instead identifies one thread.
+    let transcripts = crate::process_files::codex_rollouts(pid)?;
     if transcripts.len() != 1 {
         bail!(
             "Codex process {pid} has {} open transcripts; pass --session or --session-id to select one",

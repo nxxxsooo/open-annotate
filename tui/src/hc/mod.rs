@@ -29,6 +29,7 @@ struct Target {
     agent_pid: u32,
     host: String,
     cwd: PathBuf,
+    roots: Roots,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -102,7 +103,10 @@ fn capture(bin: PathBuf, address: String, newest: bool) -> Result<Review> {
         .or_else(|| facts.pointer("/foreground/cwd").and_then(Value::as_str).map(PathBuf::from))
         .context("hc did not report the agent working directory")?;
     ensure!(cwd.is_absolute(), "hc agent working directory is not absolute");
-    let target = Target {
+    let roots = Roots::from_lookup(std::env::home_dir().unwrap_or_else(|| PathBuf::from("/")), |key| {
+        capture_env(&address, key)
+    });
+    let mut target = Target {
         bin,
         address,
         created_ms: created_ms(&facts)?,
@@ -111,11 +115,15 @@ fn capture(bin: PathBuf, address: String, newest: bool) -> Result<Review> {
         agent_pid: agent.pid,
         host: host.label().to_owned(),
         cwd,
+        roots,
     };
-    let env = |key: &str| target.agent_env(key);
-    let roots = target.roots();
-    let evidence = session::resolve(&target, agent, &processes, host, &facts, &roots, &env)?;
-    let mut located = locate(&target, host, evidence, &roots)?;
+    let evidence =
+        session::capture(&target, agent, &processes, host, &facts, |key| capture_env(&target.address, key))?;
+    if let Some(home) = evidence.codex_home {
+        target.roots.codex_home = home;
+    }
+    let captured_id = evidence.id.clone();
+    let mut located = locate(&target, host, evidence.id, evidence.path)?;
     if host == Host::Pi {
         let (id, cwd) = session::pi_header(&located.transcript)?;
         ensure!(
@@ -133,23 +141,23 @@ fn capture(bin: PathBuf, address: String, newest: bool) -> Result<Review> {
         transcript: located.transcript,
         session_id: located.session_id,
         replies,
-        guessed: located.discovery != Discovery::Exact,
+        guessed: located.discovery != Discovery::Exact || captured_id.is_none(),
         newest,
     })
 }
 
-fn locate(target: &Target, host: Host, evidence: session::Evidence, roots: &Roots) -> Result<Located> {
+fn locate(
+    target: &Target,
+    host: Host,
+    session_id: Option<String>,
+    session: Option<PathBuf>,
+) -> Result<Located> {
     if host == Host::Codex {
-        ensure!(evidence.id.is_some(), "no open Codex rollout or thread ID for PID {}", target.agent_pid);
+        ensure!(session_id.is_some(), "no open Codex rollout or thread ID for PID {}", target.agent_pid);
     }
-    let options = LastOptions {
-        pid: Some(target.agent_pid),
-        session: evidence.path,
-        session_id: evidence.id,
-        pick: 25,
-        ..LastOptions::default()
-    };
-    crate::last::locate_hc(&options, host, &target.cwd, roots)
+    let options =
+        LastOptions { pid: Some(target.agent_pid), session, session_id, pick: 25, ..LastOptions::default() };
+    crate::last::locate_hc(&options, host, &target.cwd, &target.roots)
 }
 
 fn terminal(bin: &Path, address: &str) -> Result<Value> {
@@ -166,16 +174,8 @@ fn created_ms(facts: &Value) -> Result<u64> {
     facts.get("created_ms").and_then(Value::as_u64).context("hc did not report when the terminal was created")
 }
 
-impl Target {
-    fn agent_env(&self, key: &str) -> Option<OsString> {
-        (std::env::var(TERMINAL_ENV).as_deref() == Ok(&self.address)).then(|| std::env::var_os(key)).flatten()
-    }
-
-    fn roots(&self) -> Roots {
-        Roots::from_lookup(std::env::home_dir().unwrap_or_else(|| PathBuf::from("/")), |key| {
-            self.agent_env(key)
-        })
-    }
+fn capture_env(address: &str, key: &str) -> Option<OsString> {
+    (std::env::var(TERMINAL_ENV).as_deref() == Ok(address)).then(|| std::env::var_os(key)).flatten()
 }
 
 impl Review {
@@ -195,7 +195,7 @@ impl Review {
     fn open(self) -> Result<()> {
         let Self { target, transcript, session_id, replies, guessed, newest } = self;
         let host = target.host.clone();
-        let agent = delivery::HcAgent::new(target, session_id.clone());
+        let agent = delivery::HcAgent::new(target, session_id.clone(), guessed);
         let replies = replies
             .into_iter()
             .map(|Reply { id, text, at }| Message { id, text, at, role: Role::Assistant })
@@ -212,7 +212,7 @@ impl Review {
             )?;
             if guessed {
                 app.set_status(
-                    "Session guessed from the agent's folder; verify this is the reply you meant.".into(),
+                    "Session guessed from the agent's folder; sending to the agent is disabled.".into(),
                 );
             }
             Ok(app)

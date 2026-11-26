@@ -38,7 +38,9 @@ fn conversation(app: &Path, id: &str, reply: &str, modified: u64) -> PathBuf {
     let text = if reply.is_empty() {
         format!("{prompt}\n")
     } else {
-        format!("{prompt}\n{{\"step_index\":1,\"type\":\"PLANNER_RESPONSE\",\"content\":\"{reply}\"}}\n")
+        format!(
+            "{prompt}\n{{\"step_index\":1,\"source\":\"MODEL\",\"type\":\"PLANNER_RESPONSE\",\"status\":\"DONE\",\"content\":\"{reply}\"}}\n"
+        )
     };
     std::fs::write(&path, text).expect("transcript");
     let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified);
@@ -112,7 +114,7 @@ fn n_counts_replies_so_a_waiting_prompt_does_not_hide_the_last_reply() {
 
 #[test]
 fn a_half_written_last_line_is_skipped() {
-    let text = "{\"step_index\":1,\"type\":\"PLANNER_RESPONSE\",\"content\":\"whole\"}\n{\"step_index\":2,\"type\":\"PLANNER_RESPONSE\",\"cont";
+    let text = "{\"step_index\":1,\"source\":\"MODEL\",\"type\":\"PLANNER_RESPONSE\",\"status\":\"DONE\",\"content\":\"whole\"}\n{\"step_index\":2,\"type\":\"PLANNER_RESPONSE\",\"cont";
     let messages = antigravity::parse_messages(text, 25);
     assert_eq!(messages.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["whole"]);
 }
@@ -121,19 +123,19 @@ fn a_half_written_last_line_is_skipped() {
 fn all_replies_in_annotate_turns_are_skipped_before_applying_the_limit() {
     let text = r#"
 {"step_index":1,"type":"USER_INPUT","content":"Explain topology"}
-{"step_index":2,"type":"PLANNER_RESPONSE","content":"Original explanation"}
+{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Original explanation"}
 {"step_index":3,"type":"USER_INPUT","content":"<USER_REQUEST>\n/annotate\n</USER_REQUEST>\n<metadata>tool</metadata>"}
-{"step_index":4,"type":"PLANNER_RESPONSE","content":"Opening"}
-{"step_index":5,"type":"PLANNER_RESPONSE","content":"Opened"}
+{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Opening"}
+{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Opened"}
 {"step_index":6,"type":"USER_INPUT","content":"<USER_REQUEST>/annotate Some file.md</USER_REQUEST>"}
-{"step_index":7,"type":"PLANNER_RESPONSE","content":"Opened again"}
+{"step_index":7,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Opened again"}
 "#;
     assert_eq!(antigravity::parse_messages(text, 1).first().map(|m| m.id.as_str()), Some("2"));
     let followup = format!(
         "{text}{}",
         r#"
 {"step_index":8,"type":"USER_INPUT","content":"What does /annotate do?"}
-{"step_index":9,"type":"PLANNER_RESPONSE","content":"It opens a review"}
+{"step_index":9,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"It opens a review"}
 "#
     );
     let ids: Vec<_> = antigravity::parse_messages(&followup, 2)
@@ -142,6 +144,28 @@ fn all_replies_in_annotate_turns_are_skipped_before_applying_the_limit() {
         .map(|m| m.id)
         .collect();
     assert_eq!(ids, ["9", "2"]);
+}
+
+#[test]
+fn latest_text_falls_back_past_a_tool_only_turn_and_excludes_injections() {
+    let log = r#"
+{"step_index":1,"type":"USER_INPUT","content":"Summarize the review."}
+{"step_index":2,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"\n<hindsight_knowledge>hidden\ninjection</hindsight_knowledge>\nThe review is complete. "}
+{"step_index":3,"type":"USER_INPUT","content":"Check the files."}
+{"step_index":4,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"Checking files","tool_calls":[{"name":"read_file"}]}
+{"step_index":5,"type":"PLANNER_RESPONSE","source":"MODEL","status":"RUNNING","content":"An unfinished reply"}
+{"step_index":6,"type":"PLANNER_RESPONSE","source":"USER","status":"DONE","content":"Not the model"}
+{"step_index":7,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"<hindsight_only>hidden</hindsight_only>"}
+"#;
+    let messages = antigravity::parse_messages(log, 1);
+    let reply = messages.iter().find(|m| m.role == Role::Assistant).expect("prior reply");
+    assert_eq!(reply.id, "2");
+    assert_eq!(reply.text, "The review is complete.");
+    assert!(
+        !antigravity::parse_messages(log.lines().skip(3).collect::<Vec<_>>().join("\n").as_str(), 1)
+            .iter()
+            .any(|message| message.role == Role::Assistant)
+    );
 }
 
 #[test]

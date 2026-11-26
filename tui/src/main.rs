@@ -15,6 +15,8 @@ mod herdr;
 mod keys;
 mod last;
 mod layout;
+#[cfg(unix)]
+mod process_files;
 mod srcmap;
 mod store;
 mod theme;

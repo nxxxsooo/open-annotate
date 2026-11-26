@@ -13,19 +13,22 @@ use crate::delivery::{Delivery, DeliveryError};
 pub(super) struct HcAgent {
     target: Target,
     session_id: Option<String>,
+    guessed: bool,
     unconfirmed: Cell<bool>,
 }
 
 impl HcAgent {
-    pub(super) const fn new(target: Target, session_id: Option<String>) -> Self {
-        Self { target, session_id, unconfirmed: Cell::new(false) }
+    pub(super) const fn new(target: Target, session_id: Option<String>, guessed: bool) -> Self {
+        Self { target, session_id, guessed, unconfirmed: Cell::new(false) }
     }
 
-    fn verify(&self) -> Result<Guard> {
+    fn verify(&self, snapshot: impl FnOnce() -> Result<String>) -> Result<Guard> {
+        ensure!(!self.guessed, "the reviewed session was guessed; sending is disabled");
+        let captured = self.session_id.as_deref().context("the review captured no exact session ID")?;
         let target = &self.target;
         let facts = terminal(&target.bin, &target.address)?;
         check_terminal(target, &facts)?;
-        let snapshot = process::snapshot()?;
+        let snapshot = snapshot()?;
         let processes = process::rows(&snapshot);
         let (host, agent) = process::select(&processes, target.terminal_pid, target.foreground_pid)?;
         ensure!(
@@ -34,24 +37,21 @@ impl HcAgent {
             target.address
         );
         route(host, &facts)?;
-        let roots = target.roots();
-        let current =
-            session::resolve(target, agent, &processes, host, &facts, &roots, &|key| target.agent_env(key))?;
-        if host == Host::Antigravity || host == Host::Codex || current.id.is_some() {
-            ensure!(
-                current.id.is_some() && current.id == self.session_id,
-                "the live session could not be matched to the captured session"
-            );
+        let verify_session = |facts| -> Result<()> {
+            let current = session::live(target, &processes, host, facts)?
+                .id
+                .context("no live session ID is available for the captured agent")?;
+            ensure!(current == captured, "the live session differs from the captured session");
+            Ok(())
+        };
+        if matches!(host, Host::OpenCode | Host::Pi) {
+            verify_session(&facts)?;
         }
         let latest = terminal(&target.bin, &target.address)?;
         check_terminal(target, &latest)?;
-        if host == Host::OpenCode {
-            ensure!(
-                session::opencode_record(&latest).is_none_or(|id| Some(id) == self.session_id),
-                "the live OpenCode session changed"
-            );
-        }
-        route(host, &latest)
+        let guard = route(host, &latest)?;
+        verify_session(&latest)?;
+        Ok(guard)
     }
 
     fn send(
@@ -101,7 +101,7 @@ impl Delivery for HcAgent {
     }
 
     fn deliver(&self, feedback: &str) -> Result<(), DeliveryError> {
-        self.send(feedback, || self.verify(), |args| command::output(&self.target.bin, args))
+        self.send(feedback, || self.verify(process::snapshot), |args| command::output(&self.target.bin, args))
     }
 }
 
