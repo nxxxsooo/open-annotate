@@ -236,6 +236,73 @@ try {
   const inputMarkdown = exportAnchor(await modalPage.evaluate(() => window.captures.at(-1).anchor))
   assert.match(inputMarkdown, /^Element: input "Email"$/m)
   assert.doesNotMatch(inputMarkdown, /never-export/)
+  await modalPage.emulateMedia({ reducedMotion: "reduce" })
+  const phraseNotes = await modalPage.evaluate(() => {
+    document.body.insertAdjacentHTML("beforeend", `<dialog id="review"><dialog id="reading" style="width:580px;height:250px;transform:none;font:18px/1.7 system-ui">
+      <h2>Review a paragraph</h2><p id="phrases">First example: shared wording. Next example: shared wording. Finally: a separate phrase.</p>
+      <div style="height:400px"></div></dialog></dialog>`)
+    document.querySelector("#review").showModal(); document.querySelector("#reading").showModal()
+    const paragraph = document.querySelector("#phrases"), text = paragraph.firstChild
+    window.expectedPhrase = quote => {
+      const start = text.data.lastIndexOf(quote), range = document.createRange()
+      range.setStart(text, start); range.setEnd(text, start + quote.length)
+      return range
+    }
+    return ["shared wording", "a separate phrase"].map((quote, index) => ({
+      id: `phrase-${index}`, anchor: AnnotateInspector.capture(paragraph, window.expectedPhrase(quote))
+    }))
+  })
+  await modalMessage({ action: "markers", notes: phraseNotes })
+  const phraseGeometry = () => modalPage.evaluate(() => {
+    const pins = [...window.overlayRoot.querySelectorAll(".pin")]
+    return ["shared wording", "a separate phrase"].map((quote, i) => {
+      const { x, y } = window.expectedPhrase(quote).getClientRects()[0], pin = pins[i].getBoundingClientRect()
+      return [pin.x, pin.y, Math.abs(pin.x - x + 10) < 0.05 && Math.abs(pin.y - y + 10) < 0.05]
+    })
+  })
+  const initialPins = await phraseGeometry()
+  assert.ok(initialPins.every(pin => pin[2]))
+  assert.notDeepEqual(initialPins[0], initialPins[1])
+  await modalMessage({ action: "markers", notes: phraseNotes, focus: phraseNotes[1].id })
+  assert.equal(await modalPage.evaluate(() => Math.abs(window.overlayRoot.querySelector(".phrase").getBoundingClientRect().x -
+    window.expectedPhrase("a separate phrase").getClientRects()[0].x) < .05), true)
+  const unresolved = { ...phraseNotes[0].anchor, prefix: "", suffix: "" }
+  assert.deepEqual((await modalMessage({ action: "locate", anchors: [unresolved] })).states, ["approximate"])
+  await modalMessage({ action: "reveal", anchor: phraseNotes[0].anchor })
+  assert.equal(await modalPage.evaluate(() => {
+    const expected = [...window.expectedPhrase("shared wording").getClientRects()]
+    const boxes = [...window.overlayRoot.querySelectorAll(".phrase")]
+    return boxes.length === expected.length && boxes.every((node, i) => {
+      const actual = node.getBoundingClientRect()
+      return ["x", "y", "width", "height"].every(key => Math.abs(actual[key] - expected[i][key]) < 0.05)
+    })
+  }), true)
+  const counts = await modalPage.evaluate(() => {
+    window.rangeSearches = 0
+    const resolve = AnnotateInspector.phraseRanges
+    AnnotateInspector.phraseRanges = (...args) => { window.rangeSearches++; return resolve(...args) }
+    const before = window.captures.length
+    document.querySelector("#reading").scrollTop += 25
+    return before
+  })
+  await modalPage.waitForFunction(y => window.overlayRoot.querySelector(".pin").getBoundingClientRect().y < y, initialPins[0][1])
+  assert.ok((await phraseGeometry()).every(pin => pin[2]))
+  assert.deepEqual(await modalPage.evaluate(() => [window.captures.length, window.rangeSearches]), [counts, 0])
+  if (!process.env.SKIP_SCREENSHOTS) await modalPage.screenshot({ path: path.join(artifacts, "range-pins.png"), clip: await modalPage.locator("#reading").boundingBox() })
+  await modalPage.evaluate(() => { document.querySelector("#phrases").firstChild.data = "Changed evidence: shared wording." })
+  await modalPage.waitForFunction(() => window.overlayRoot.querySelector(".pin.approximate")?.textContent === "≈1")
+  assert.equal(await modalPage.evaluate(() => {
+    const pin = window.overlayRoot.querySelector(".pin").getBoundingClientRect(), p = document.querySelector("#phrases").getBoundingClientRect()
+    return Math.abs(pin.x - p.x + 10) < .05 && Math.abs(pin.y - p.y + 10) < .05 && !window.overlayRoot.querySelector(".phrase")
+  }), true)
+  assert.deepEqual(await modalPage.evaluate(() => {
+    const paragraph = document.querySelector("#phrases")
+    paragraph.innerHTML = '<b>Before 😀</b><span contenteditable>never-read-editor</span><span hidden>never-read-hidden</span> after'
+    const range = document.createRange(); range.selectNodeContents(paragraph)
+    const anchor = AnnotateInspector.capture(paragraph, range)
+    return AnnotateInspector.phraseRanges(paragraph, anchor).map(range => range.toString())
+  }), ["Before 😀", " after"])
+  passed.push("Verified text pins and reveal follow distinct phrases in a nested modal, cache across scroll, and flag approximate placement after edits")
   await modalPage.evaluate(() => window.__opencodeAnnotate.dispose())
   assert.equal(await modalPage.locator("[data-opencode-annotate]").count(), 0)
   await modalPage.close()

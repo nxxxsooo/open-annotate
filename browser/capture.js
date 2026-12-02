@@ -1,6 +1,6 @@
 (() => {
   if (globalThis.__opencodeAnnotate === true) throw new Error("Refresh this page once to update annotation tools. Saved notes will remain.")
-  if (globalThis.__opencodeAnnotate?.version === 11) return
+  if (globalThis.__opencodeAnnotate?.version === 12) return
   globalThis.__opencodeAnnotate?.dispose()
   if (!["text/html", "application/xhtml+xml"].includes(document.contentType)) throw new Error("Only HTML pages are supported")
   const listeners = new AbortController()
@@ -17,6 +17,8 @@
     .box{position:fixed;pointer-events:none;border:2px solid #c96442;background:#c9644210}
     .pick-label{position:fixed;pointer-events:none;box-sizing:border-box;max-width:100vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid #fff;border-radius:5px;padding:2px 6px;background:#c96442;color:#fff;font:600 12px/1.4 system-ui}
     .area{box-sizing:border-box}
+    .phrase{box-sizing:border-box}
+    .approximate{border-style:dashed}
     .pin{position:fixed;display:grid;place-items:center;background:#c96442;color:#fff;border:2px solid #fff;border-radius:50%;font:600 12px/1 system-ui;width:26px;height:26px;pointer-events:none}
     .area-mark{border-style:dashed}
     .area-mark.is-active{border-style:solid;z-index:1}
@@ -42,6 +44,8 @@
     if (mode === "element") box.remove()
   }
   const highlight = document.createElement("div"); highlight.className = "box"
+  const fragments = document.createElement("div"); root.append(fragments)
+  const targets = new Map()
   const shield = document.createElement("div")
   shield.style.cssText = "position:fixed;inset:0;pointer-events:auto;cursor:crosshair;touch-action:none"
   let highlighted, highlightTimer
@@ -231,7 +235,7 @@
     hoverTarget = target
     if (!target || ["iframe", "frame", "frameset"].includes(target.localName)) {
       box.remove(); label.remove()
-      if (changed && target && target.localName !== "frameset") {
+      if (!force && changed && target && target.localName !== "frameset") {
         try { if (!target.contentDocument) throw new Error() }
         catch { send(null, "This frame is from another site; Annotate can't read it", true) }
       }
@@ -282,15 +286,17 @@
     if (message.action === "markers") {
       const key = JSON.stringify([message.notes, message.draft, message.focus])
       if (key !== markerKey) {
+        if (message.focus && message.focus !== markerFocus) highlighted = null
         markerKey = key; markers = message.notes || []; draftMarker = message.draft; markerFocus = message.focus
+        targets.clear()
         draw()
       }
       respond({ ok: true })
     }
-    if (message.action === "locate") respond({ states: message.anchors.map(locate) })
+    if (message.action === "locate") respond({ states: message.anchors.map(anchor => targetFor(anchor).state) })
     if (message.action === "reveal") {
-      const state = locate(message.anchor)
-      if (state !== "located") {
+      const { state, element, ranges } = targetFor(message.anchor)
+      if (state !== "located" && state !== "approximate") {
         respond({ ok: false, error: `This target is ${state}. Your feedback is kept.` })
         return
       }
@@ -300,29 +306,65 @@
         const { x, y, width, height } = message.anchor.rect
         window.scrollTo({ left: x + (width - innerWidth) / 2, top: y + (height - innerHeight) / 2, behavior })
         respond({ ok: true }); return
-      } else {
-        highlighted = document.querySelector(message.anchor.selector)
-        highlighted.scrollIntoView({ block: "center", inline: "nearest", behavior })
       }
-      root.append(highlight); draw()
+      highlighted = message.anchor
+      if (ranges?.length) scrollToPhrase(ranges[0], behavior)
+      else element.scrollIntoView({ block: "center", inline: "nearest", behavior })
+      draw()
       clearTimeout(highlightTimer)
-      highlightTimer = setTimeout(() => { highlighted = null; highlight.remove() }, 1600)
+      highlightTimer = setTimeout(() => { highlighted = null; draw() }, 1600)
       respond({ ok: true })
     }
   }
   chrome.runtime.onMessage.addListener(onMessage)
-  function locate(anchor) {
-    if (anchor.type === "area") return "located"
+  function resolve(anchor) {
+    if (anchor.type === "area") return { state: "located" }
     try {
       const matches = document.querySelectorAll(anchor.selector)
-      if (matches.length !== 1) return matches.length ? "ambiguous" : "missing"
-      const text = AnnotateInspector.text(matches[0])
-      if (!text.includes(anchor.quote)) return "changed"
-      if (anchor.type === "text" && text.split(anchor.quote).length > 2) {
-        if (!text.includes(`${anchor.prefix || ""}${anchor.quote}${anchor.suffix || ""}`)) return "ambiguous"
+      if (matches.length !== 1) return { state: matches.length ? "ambiguous" : "missing" }
+      const element = matches[0]
+      if (anchor.type === "text") {
+        const ranges = AnnotateInspector.phraseRanges(element, anchor)
+        return { element, ranges, state: ranges.length ? "located" : "approximate" }
       }
-      return "located"
-    } catch { return "invalid selector" }
+      return AnnotateInspector.text(element).includes(anchor.quote) ? { element, state: "located" } : { state: "changed" }
+    } catch { return { state: "invalid selector" } }
+  }
+  function targetFor(anchor) {
+    const key = JSON.stringify([anchor.type, anchor.selector, anchor.quote, anchor.prefix, anchor.suffix])
+    // Include room for the 200-note round plus transient draft/locate requests.
+    if (targets.size > 256) targets.clear()
+    if (!targets.has(key)) targets.set(key, resolve(anchor))
+    return targets.get(key)
+  }
+  function scrollToPhrase(range, behavior) {
+    const parent = range.startContainer.parentElement
+    parent.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
+    for (let node = parent; node && node !== document.scrollingElement; node = node.parentElement) {
+      const rect = range.getClientRects()[0], box = node.getBoundingClientRect()
+      if (!rect) return
+      if (rect.top < box.top || rect.bottom > box.bottom) node.scrollTop += rect.top - box.top - node.clientHeight / 2
+      if (rect.left < box.left || rect.right > box.right) node.scrollLeft += rect.left - box.left - node.clientWidth / 2
+    }
+    const rect = range.getClientRects()[0]
+    if (rect) window.scrollBy({ top: rect.top + rect.height / 2 - innerHeight / 2,
+      left: rect.left < 0 || rect.right > innerWidth ? rect.left - innerWidth / 2 : 0, behavior })
+  }
+  function drawHighlight(anchor) {
+    fragments.replaceChildren()
+    if (!anchor) { highlight.remove(); return }
+    const { element, ranges, state } = targetFor(anchor)
+    if (ranges?.length) {
+      highlight.remove()
+      for (const range of ranges) for (const rect of range.getClientRects()) {
+        const fragment = document.createElement("div"); fragment.className = "box phrase"
+        paint(fragment, rect); fragments.append(fragment)
+      }
+    } else if (element) {
+      highlight.classList.toggle("approximate", state === "approximate")
+      paint(highlight, element.getBoundingClientRect())
+      if (!highlight.isConnected) root.append(highlight)
+    } else highlight.remove()
   }
   function drawAreaMarkers() {
     const draws = []
@@ -358,44 +400,54 @@
     syncLayer()
     drawArea()
     drawAreaMarkers()
-    if (highlighted?.isConnected) paint(highlight, highlighted.getBoundingClientRect())
-    else highlight.remove()
+    const focused = markerFocus && markers.find(note => note.id === markerFocus)?.anchor
+    drawHighlight(highlighted || (focused?.type === "text" && focused))
     for (const child of [...root.children]) if (child.classList.contains("pin")) child.remove()
     for (const [index, note] of markers.entries()) {
       if (!note.anchor || note.anchor.type === "area") continue
-      let matches
-      try { matches = document.querySelectorAll(note.anchor.selector) } catch { continue }
-      if (matches.length !== 1 || !AnnotateInspector.text(matches[0]).includes(note.anchor.quote)) continue
-      const rect = matches[0].getBoundingClientRect()
+      const { element, state, ranges } = targetFor(note.anchor)
+      if (!element) continue
+      const rect = ranges?.[0]?.getClientRects()[0] || element.getBoundingClientRect()
       const pin = document.createElement("span"); pin.className = "pin"; pin.textContent = String(note.number ?? index + 1)
-      pin.style.cssText = `left:${rect.left - 10}px;top:${rect.top - 10}px`; root.append(pin)
+      let x = rect.left - 10, y = rect.top - 10
+      if (note.anchor.type === "text") {
+        if (rect.right < 0 || rect.bottom < 0 || rect.left >= innerWidth || rect.top >= innerHeight) continue
+        x = Math.max(0, Math.min(innerWidth - 30, x)); y = Math.max(0, Math.min(innerHeight - 30, y))
+        if (state === "approximate") { pin.classList.add("approximate"); pin.textContent = `≈${pin.textContent}` }
+      }
+      pin.style.cssText = `left:${x}px;top:${y}px`; root.append(pin)
     }
   }
   function viewportChanged() { draw(); refreshHover() }
-  on(document, "scroll", viewportChanged, { capture: true, passive: true }); on(window, "resize", viewportChanged)
+  on(document, "scroll", viewportChanged, { capture: true, passive: true })
+  on(window, "resize", () => { targets.clear(); viewportChanged() })
+  let redrawTimer
   const observer = new MutationObserver(records => {
+    targets.clear()
+    const structureChanged = records.some(record => record.type !== "attributes" || record.attributeName === "open")
+    if (!structureChanged && !markers.some(note => note.anchor?.type === "text") && highlighted?.type !== "text") return
     // showModal/close mutate `open`; observe it as well as removed dialogs.
     // Force a raise even if a dialog closes and reopens in one mutation batch.
-    syncLayer(records.some(record => record.type === "attributes" && record.target.localName === "dialog"))
-    refreshHover()
-    clearTimeout(timer); timer = setTimeout(draw, 160)
+    syncLayer(records.some(record => record.attributeName === "open" && record.target.localName === "dialog"))
+    if (structureChanged) refreshHover()
+    if (!redrawTimer) redrawTimer = setTimeout(() => { redrawTimer = null; draw() }, 160)
   })
-  observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open"] })
+  observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true })
   on(document, "load", event => {
     if (["iframe", "frame"].includes(event.target.localName)) chrome.runtime.sendMessage({ action: "frames-changed" }).catch(() => {})
   }, { capture: true })
   const routeTimer = setInterval(() => {
     if (!active) { observer.disconnect(); return }
     if (url !== location.href) {
-      url = location.href; setMode(null, false); cancelAdjust(false); markers = []; draftMarker = markerFocus = markerKey = null; draw(); send()
+      url = location.href; setMode(null, false); cancelAdjust(false); markers = []; targets.clear(); highlighted = draftMarker = markerFocus = markerKey = null; draw(); send()
     }
   }, 700)
   function dispose() {
     if (!active) return
-    active = false; setMode(null, false); cancelAdjust(false); listeners.abort(); clearInterval(routeTimer); clearTimeout(timer); clearTimeout(highlightTimer); observer.disconnect(); host.remove()
+    active = false; setMode(null, false); cancelAdjust(false); listeners.abort(); clearInterval(routeTimer); clearTimeout(timer); clearTimeout(redrawTimer); clearTimeout(highlightTimer); observer.disconnect(); host.remove()
     try { chrome.runtime.onMessage.removeListener(onMessage) } catch { /* previous extension context may already be invalidated */ }
     delete globalThis.__opencodeAnnotate
   }
-  globalThis.__opencodeAnnotate = { dispose, version: 11 }
+  globalThis.__opencodeAnnotate = { dispose, version: 12 }
   send(null, null, true, true)
 })();

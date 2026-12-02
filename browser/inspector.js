@@ -51,6 +51,7 @@
   }
   const editable = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])'
   const excluded = `${editable},script,style,noscript,template,[hidden],[aria-hidden="true"]`
+  const contextElement = element => element.closest("p,li,blockquote,pre,td,th,section,article,main") || element
   function validateTarget(element) {
     if (!element || element.getRootNode() !== document) throw new Error("Select content in the main page")
     const style = getComputedStyle(element)
@@ -116,12 +117,46 @@
     const contents = document.createRange(); contents.selectNodeContents(element)
     return safeText(contents, omitted).trim() || element.getAttribute("aria-label") || element.getAttribute("alt") || element.localName
   }
+  function phraseRanges(element, { quote, prefix = "", suffix = "" }) {
+    if (!quote) return []
+    const omitted = textFilter(), context = contextElement(element)
+    const walker = document.createTreeWalker(context, NodeFilter.SHOW_TEXT)
+    const spans = []
+    let text = "", first = -1, last = -1
+    for (let node; (node = walker.nextNode());) {
+      if (omitted(node.parentElement) || !node.length) continue
+      const start = text.length
+      text += node.data
+      if (!element.contains(node)) continue
+      if (first < 0) first = start
+      last = text.length
+      spans.push({ node, start, end: last })
+    }
+    if (first < 0) return []
+    let match = -1
+    for (let at = text.indexOf(quote, first); at >= 0 && at + quote.length <= last; at = text.indexOf(quote, at + 1)) {
+      if (!text.startsWith(suffix, at + quote.length) || at < prefix.length || !text.startsWith(prefix, at - prefix.length)) continue
+      if (match >= 0) return []
+      match = at
+    }
+    if (match < 0) return []
+    // Separate ranges keep skipped editors and hidden descendants out of the painted fragments.
+    const ranges = []
+    for (const { node, start, end } of spans) {
+      if (end <= match || start >= match + quote.length) continue
+      const range = document.createRange()
+      range.setStart(node, Math.max(0, match - start))
+      range.setEnd(node, Math.min(node.length, match + quote.length - start))
+      ranges.push(range)
+    }
+    return ranges
+  }
   function capture(element, range) {
     const pick = range ? null : pickTarget(element)
     if (pick) element = pick.element
     else validateTarget(element)
     const omitted = textFilter()
-    const container = element.closest("p,li,blockquote,pre,td,th,section,article,main") || element
+    const container = contextElement(element)
     let name = pick?.name, quote = "", prefix = "", suffix = ""
     if (range) {
       const contents = document.createRange(); contents.selectNodeContents(element)
@@ -220,5 +255,5 @@
     }
     return selectors.length ? { selectors, url: location.href } : null
   }
-  globalThis.AnnotateInspector = { capture, captureArea, pickTarget, text: elementText, frame }
+  globalThis.AnnotateInspector = { capture, captureArea, pickTarget, phraseRanges, text: elementText, frame }
 })();

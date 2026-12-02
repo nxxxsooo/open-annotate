@@ -104,7 +104,7 @@ function areaDraft() {
 }
 function syncAreaView() {
   if (!state || outdated) return
-  const focus = state.notes.some(note => note.id === selectedNoteID && note.page.url === state.page.url && note.anchor.type === "area") ? selectedNoteID : null
+  const focus = state.notes.some(note => note.id === selectedNoteID && note.page.url === state.page.url && note.anchor.type !== "element") ? selectedNoteID : null
   const view = { tabID: state.tabID, url: state.page.url, focus, draft: areaDraft(), eventID: state.areaEvent?.token }
   const key = JSON.stringify(view)
   if (key === areaViewKey) return
@@ -356,19 +356,26 @@ function renderNotes() {
     target.className = "note-target"; target.setAttribute("aria-label", `Show note ${index + 1} on page`)
     target.append(make("span", targetLabel(note.anchor).slice(0, 200)), icon("reveal"))
     target.onfocus = () => {
-      if (note.anchor.type === "area" && note.page.url === state.page.url && selectedNoteID !== note.id) {
+      if (note.anchor.type !== "element" && note.page.url === state.page.url && selectedNoteID !== note.id) {
         selectedNoteID = note.id; renderNotes(); syncAreaView()
       }
     }
     target.onclick = () => run("reveal", async () => {
       await call({ action: "reveal", url: state.page.url, noteID: note.id }); selectedNoteID = note.id
-      await refresh(); status(`${note.anchor.type === "area" ? "Area" : "Element"} highlighted on the page`); renderNotes()
+      await refresh()
+      const targetName = { area: "Area", element: "Element", text: "Phrase" }[note.anchor.type]
+      status(state?.anchorStates[state.notes.findIndex(item => item.id === note.id)] === "approximate"
+        ? "Phrase no longer verified. Showing its container." : `${targetName} highlighted on the page`)
+      renderNotes()
       $("notes").querySelector(`[data-note-id="${CSS.escape(note.id)}"] .note-target`)?.focus({ preventScroll: true })
     })
     const comment = make("p", note.comment); comment.className = "note-comment"
     content.append(target, comment)
     const anchorState = state.anchorStates[index]
-    if (anchorState !== "located" && anchorState !== "elsewhere") { const warning = make("p", `Element ${anchorState}. Your feedback is kept.`); warning.className = "warning"; content.append(warning) }
+    if (anchorState !== "located" && anchorState !== "elsewhere") {
+      const warning = make("p", anchorState === "approximate" ? "Approximate pin: the original phrase could not be verified." : `Element ${anchorState}. Your feedback is kept.`)
+      warning.className = "warning"; content.append(warning)
+    }
     bottom.className = "note-bottom"; meta.className = "note-meta"
     if (note.kind === "ask") meta.append(make("span", "Question"))
     const edit = make("button", "Edit"), remove = make("button")
