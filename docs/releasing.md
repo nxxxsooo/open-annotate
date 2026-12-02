@@ -1,5 +1,31 @@
 # Releasing
 
+## 0.22.1 — First full npm release as Open Annotate — 2026-12-02
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #18](https://github.com/nxxxsooo/open-annotate/pull/18) migrated the browser harness to installed Chrome over CDP. [PR #19](https://github.com/nxxxsooo/open-annotate/pull/19) fixed workspace-button replacement and off-page Edit during overlapping reads. [Release PR #20](https://github.com/nxxxsooo/open-annotate/pull/20) merged as `4c9adda18faf0b007c600969fb8fb5a0c25a8189`, tagged `v0.22.1`. Browser protocol remains 11. |
+| Checks | 133 Node tests, 61 isolated browser scenarios, Rust checks, package dry-run and 23 isolated smoke scenarios passed locally. [Release PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/46856120772) and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/46858092199) passed; main's browser job initially timed out without starting a step. |
+| Publish | After the maintainer saved the GitHub Actions publisher connection for `publish.yml`, [run 46875717840](https://github.com/nxxxsooo/open-annotate/actions/runs/46875717840) succeeded on its first attempt. npm exchanged the GitHub ID token (HTTP 201), signed provenance and recorded it at [transparency log index 4215862142](https://search.sigstore.dev/?logIndex=4215862142). [GitHub Release v0.22.1](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.22.1). |
+| Registry | `@nxxxsooo/open-annotate@latest` resolved to `0.22.1` with the tagged `gitHead`. Downloaded tarball SHA-512 and SHA-1 matched npm; the signed provenance statement identified the package digest, commit, workflow and run. All 23 smoke scenarios passed with the registry plugin and binary. |
+| Maintainer install | The linked checkout fast-forwarded to the tag before this receipt. The existing README and TUI edits were restored and their diff hunks verified. `opencode plugin list` resolved the checkout, and the published darwin-arm64 reviewer reported 0.22.1. |
+
+An idle unpacked Chrome companion can now detect the manifest increase from
+0.22.0 to 0.22.1 while the panel is open and connected. With pending work,
+finish the review and click **Reload Annotate**. The daily Chrome profile, a
+live model turn and the installed Safari UI were not exercised.
+
+## 0.22.0 — Source tag only — 2026-12-02
+
+[PR #17](https://github.com/nxxxsooo/open-annotate/pull/17) added element identity
+and verified phrase pins to the rename from PR #16. Both [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/46815639573)
+and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/46816484086)
+passed before `v0.22.0` was pushed at 13:26 HKT on `e9c87ae8c60b0e7a5f94dea03be5aa174f25588c`.
+All four attempts of [publish run 46817137775](https://github.com/nxxxsooo/open-annotate/actions/runs/46817137775)
+failed at the npm upload (E404). The maintainer later confirmed the package
+had no Trusted Publisher connection. The tag is unchanged; there is no npm
+0.22.0 or GitHub Release for that tag. Install 0.22.1 for these changes.
+
 ## 0.21.1 — AGY review in Herdr.app — 2026-11-27
 
 Mingjian tested `/annotate` in an AGY pane in Herdr.app on 2026-11-26 at

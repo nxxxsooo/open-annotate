@@ -19,6 +19,11 @@ routing, native messaging and captured-session feedback delivery.
 - Smoke fixtures record production delivery intent, then force `resume: false`
   before calling the API.
 - Drive keys or mouse only in isolated test sessions, never the user's real sessions.
+  Mingjian manually dev-tests browser changes in his daily Chrome. Use **Load unpacked**
+  on the worktree's `browser/`, then on the main checkout's `browser/` to switch back,
+  without removing the extension. The manifest key keeps the same ID, notes and saved
+  pairing in that profile. Automated browser tests stay headless and isolated, driving
+  installed Google Chrome over CDP; never use Playwright or Chrome for Testing.
   Clicking a queued message moves it into the prompt, so a following Enter starts a model
   turn; select text elsewhere and check the prompt holds only the command before Enter.
 - Preserve captured-session targeting, terminal restoration, snapshot isolation,
