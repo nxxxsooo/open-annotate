@@ -66,6 +66,7 @@
     validateTarget(element)
     const omitted = textFilter()
     if (omitted(element) && !element.matches(editable)) throw new Error("Choose a visible page element")
+    if (element.dataset.element) return { element, name: element.dataset.element }
     const directText = node => {
       if (!node || omitted(node)) return ""
       for (const child of node.childNodes) {
@@ -74,10 +75,11 @@
       return ""
     }
     const labelledBy = (element.getAttribute("aria-labelledby") || "").trim().split(/\s+/).slice(0, 4)
+    const tag = element.localName
     const name = labelledBy.map(id => id && directText(document.getElementById(id))).filter(Boolean).join(" ") ||
       element.getAttribute("aria-label")?.trim() || element.getAttribute("alt")?.trim() || element.getAttribute("title")?.trim() ||
-      element.dataset.element?.trim() || directText(element) || element.getAttribute("role")?.trim() || element.localName
-    return { element, name: name.slice(0, 60) }
+      (tag === "input" ? element.placeholder.trim() || element.type : directText(element))
+    return { element, name: name ? `${tag} "${name.slice(0, 60)}"` : tag }
   }
   function textFilter() {
     const cache = new WeakMap()

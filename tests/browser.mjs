@@ -7,7 +7,7 @@ import assert from "node:assert/strict"
 import { installBridge } from "../scripts/install-bridge.mjs"
 import { createReceiver } from "../bridge/receiver.mjs"
 import { createWebReview } from "../web-review.mjs"
-import { validateReview } from "../browser/protocol.mjs"
+import { markdown, validateReview } from "../browser/protocol.mjs"
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || pathToFileURL(path.join(os.homedir(), ".agents/node_modules/playwright-core/index.mjs")).href)
 
@@ -133,7 +133,7 @@ try {
   await modalMessage({ action: "pick", mode: "element" })
   await modalPage.locator("#inner").hover()
   await alignedOverlay("#inner")
-  assert.equal(await modalPage.evaluate(() => window.overlayRoot.querySelector(".pick-label").textContent), "Nested target")
+  assert.equal(await modalPage.evaluate(() => window.overlayRoot.querySelector(".pick-label").textContent), 'p "Nested target"')
   const innerRect = await modalPage.locator("#inner").boundingBox()
   const innerClip = { x: Math.floor(innerRect.x), y: Math.floor(innerRect.y), width: 12, height: 12 }
   const paintedNested = await modalPage.screenshot({ clip: innerClip })
@@ -217,13 +217,25 @@ try {
     return { name: label.textContent, inside: left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight,
       messages: window.captures.length, pointerEvents: getComputedStyle(label).pointerEvents }
   })
-  assert.deepEqual(chip, { name: "Settings", inside: true, messages: beforeHover, pointerEvents: "none" })
+  assert.deepEqual(chip, { name: 'button "Settings"', inside: true, messages: beforeHover, pointerEvents: "none" })
   await modalPage.locator("#gear circle").click()
   const picked = await modalPage.evaluate(() => ({ anchor: window.captures.at(-1).anchor, activated: !!window.gearActivated }))
   assert.equal(picked.anchor.selector, "#gear")
   assert.equal(picked.anchor.element, chip.name)
   assert.equal(picked.activated, false)
   assert.ok(!JSON.stringify(picked.anchor).includes("never-export"))
+  const exportAnchor = anchor => markdown({ version: 2, annotations: [{ id: "picked", page: { title: "Fixture", url },
+    kind: "comment", comment: "Review this", createdAt: new Date().toISOString(), revision: 1, anchor }] })
+  assert.match(exportAnchor(picked.anchor), /^Element: button "Settings"$/m)
+  await modalPage.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<input id="email" placeholder="Email" value="never-export-value">'))
+  const input = modalPage.locator("#email")
+  await modalMessage({ action: "pick", mode: "element" })
+  await input.hover()
+  assert.equal(await modalPage.evaluate(() => window.overlayRoot.querySelector(".pick-label").textContent), 'input "Email"')
+  await input.click()
+  const inputMarkdown = exportAnchor(await modalPage.evaluate(() => window.captures.at(-1).anchor))
+  assert.match(inputMarkdown, /^Element: input "Email"$/m)
+  assert.doesNotMatch(inputMarkdown, /never-export/)
   await modalPage.evaluate(() => window.__opencodeAnnotate.dispose())
   assert.equal(await modalPage.locator("[data-opencode-annotate]").count(), 0)
   await modalPage.close()
@@ -352,7 +364,7 @@ try {
   await page.locator("#gear svg").hover()
   if (!process.env.SKIP_SCREENSHOTS) await page.screenshot({ path: path.join(artifacts, "picker-label.png") })
   await page.locator("#gear svg").click()
-  await panel.locator("#quote").filter({ hasText: "Settings · Preferences" }).waitFor()
+  await panel.locator("#quote").filter({ hasText: 'button "Settings" · Preferences' }).waitFor()
   assert.equal(await panel.getByRole("status").evaluate(el => el.classList.contains("error")), false)
   await panel.getByRole("button", { name: "Discard draft", exact: true }).click()
   passed.push("Failed picks exit interception immediately and a valid pick clears the old error")
@@ -386,7 +398,7 @@ try {
   await pick("#public")
   await panel.locator("#switch-notice").waitFor()
   if (!process.env.SKIP_SCREENSHOTS) await panel.screenshot({ path: path.join(artifacts, "panel-draft-switch.png") })
-  assert.equal(await panel.locator("#quote").textContent(), "Run the workflow")
+  assert.equal(await panel.locator("#quote").textContent(), 'button "Run the workflow"')
   assert.equal(await panel.getByLabel("Your feedback").inputValue(), "Feedback belongs to the workflow button.")
   await panel.getByRole("button", { name: "Keep editing", exact: true }).click()
   await pick("#public")
@@ -1134,7 +1146,7 @@ try {
     await rpc({ action: "pick", mode: "element" })
     await inner.locator("#inside").hover()
     const visuals = await frameVisuals()
-    assert.deepEqual(visuals.map(item => item.result.label).filter(Boolean), ["Inner frame selectable text"])
+    assert.deepEqual(visuals.map(item => item.result.label).filter(Boolean), ['p "Inner frame selectable text"'])
     const innerBoxes = visuals.filter(item => item.result.url.includes("/frames/inner")).flatMap(item => item.result.boxes)
     assert.ok(innerBoxes.some(style => style.includes("width:")), JSON.stringify(visuals))
     assert.ok(visuals.filter(item => !item.result.url.includes("/frames/inner")).every(item => !item.result.boxes.some(style => style.includes("width:"))), "outer frames must not highlight frame elements")

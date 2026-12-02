@@ -290,8 +290,11 @@ function renderComposer() {
   if (!value) return
   $("composer-title").textContent = value.editing ? "Edit note" : "New note"
   const anchor = value.anchor
-  $("quote").textContent = anchor.type === "element" && anchor.element && anchor.element !== anchor.quote
-    ? `${anchor.element} · ${anchor.quote}` : targetLabel(anchor)
+  let description = targetLabel(anchor)
+  if (anchor.type === "element" && anchor.element && anchor.element !== anchor.quote) {
+    description = anchor.element.endsWith(` "${anchor.quote}"`) ? anchor.element : `${anchor.element} · ${anchor.quote}`
+  }
+  $("quote").textContent = description
   if ($("comment").value !== value.comment) $("comment").value = value.comment
   for (const button of $("kind").querySelectorAll("button")) {
     const selected = button.dataset.kind === value.kind
