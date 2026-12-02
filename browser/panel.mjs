@@ -11,9 +11,9 @@ const windowID = panelWindowID()
 let state, model, destination, available, targets = [], workspaces = [], disconnected = false, connectionError = "", connectionLoading = true
 // Safari has no reachable bridge, so the panel offers copy instead of session delivery.
 let deliverySupported = true
-let refreshID = 0, connectionRevision = 0, connectionRefresh, connectionRefreshRevision, connectionTimer, scheduledRefresh
+let refreshID = 0, latestRefresh, connectionRevision = 0, connectionRefresh, connectionRefreshRevision, connectionTimer, scheduledRefresh
 let pendingAction, pendingFocus, undoRecord, clearBatchID, selectedNoteID, noteRenderKey, notice, outdated = false
-let areaViewKey
+let areaViewKey, workspaceRowsKey
 let updateVersion, autoUpdating = false
 let sessionSort = localStorage.getItem("sessionSort") || "updated", showAllSessions = false
 
@@ -248,7 +248,7 @@ async function performAction(action) {
     if (note.page.url !== state.page.url) {
       await call({ action: "reveal", noteID: note.id })
       await refresh()
-      if (state.page.url !== note.page.url) throw new Error("Open the note's page before editing")
+      if (state?.page.url !== note.page.url) throw new Error("Open the note's page before editing")
     }
     openComposer({ anchor: note.anchor, kind: note.kind, comment: note.comment, editing: note })
   } else if (action.type === "delete") await deleteNote(action.id)
@@ -445,11 +445,15 @@ function render() {
   controls()
 }
 function scheduleRefresh() { clearTimeout(scheduledRefresh); scheduledRefresh = setTimeout(() => refresh(), 30) }
-async function refresh() {
-  const request = ++refreshID
+function refresh() {
+  latestRefresh = readPage(++refreshID)
+  return latestRefresh
+}
+async function readPage(request) {
   try {
     const next = await call({ action: "current" })
-    if (request !== refreshID) return
+    // An action awaiting a superseded read still needs the winning state.
+    if (request !== refreshID) return latestRefresh
     if (next.protocol !== PROTOCOL) { markOutdated(); return }
     if (state?.tabID !== next.tabID || state?.page.url !== next.page.url) {
       pendingAction = null; selectedNoteID = null; pendingFocus = null; if (notice?.page) notice = null
@@ -478,7 +482,8 @@ async function refresh() {
     applyAreaEvent(next.areaEvent)
     render()
   } catch (error) {
-    if (request !== refreshID || error.code === "outdated") return
+    if (request !== refreshID) return latestRefresh
+    if (error.code === "outdated") return
     state = null; $("page-error").hidden = false; $("page-error").textContent = error.message
     controls()
   }
@@ -531,7 +536,11 @@ function renderSessions() {
   const expandable = !query && matches.length > RECENT_SESSIONS
   $("show-all-sessions").hidden = !expandable
   $("show-all-sessions").textContent = showAllSessions ? "Show recent only" : `Show all ${matches.length}`
-  $("workspaces").replaceChildren(...workspaces.filter(target => !query || target.directory.toLowerCase().includes(query)).map(target => {
+  const visibleWorkspaces = workspaces.filter(target => !query || target.directory.toLowerCase().includes(query))
+  const key = JSON.stringify(visibleWorkspaces.map(({ id, directory }) => [id, directory]))
+  if (key === workspaceRowsKey) return
+  workspaceRowsKey = key
+  $("workspaces").replaceChildren(...visibleWorkspaces.map(target => {
     const button = make("button"); button.type = "button"; button.className = "session-row"; button.disabled = locked() || outdated
     button.title = `Create an empty session in ${target.directory} with the model selected in OpenCode`
     const title = make("span", `New session in ${folder(target.directory)}`), meta = make("span", target.directory)

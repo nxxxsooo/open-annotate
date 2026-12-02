@@ -940,6 +940,13 @@ try {
   if (!await control(panel, "#session-options").isVisible()) await control(panel, named("button", "Change destination session")).click()
   const workspaceButton = control(panel, named("button", "New session in browser-workspace /browser-workspace"))
   await workspaceButton.waitFor()
+  // The chooser becomes visible before its connection probe unlocks the rows.
+  await control(panel, "#workspaces button:enabled").waitFor()
+  assert.equal(await workspaceButton.evaluate(button => {
+    button.focus()
+    document.querySelector("#session-sort").dispatchEvent(new Event("change"))
+    return button.isConnected && document.activeElement === button
+  }), true, "refreshing session rows must preserve the focused workspace action")
   assert.equal(creations.length, 0)
   await workspaceButton.click()
   await waitText(panel, "#status", "Session creation temporarily unavailable")
@@ -1095,7 +1102,38 @@ try {
   await panel.evaluate(id => chrome.tabs.update(id, { active: true }), originalTabID)
   await until(panel, expected => document.querySelector("#page-url").title === expected, url)
   const tabCount = (await context.pages()).length
+  // Force discovery of the newly activated tab to overlap Edit's own refresh.
+  // Let the older reply finish while the newer reply is still in flight.
+  await panel.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+    let revealing = false, revealed = false, resumeFirst
+    const winner = new Promise(resolve => { window.finishEditRefresh = resolve })
+    chrome.runtime.sendMessage = async message => {
+      if (message.action === "reveal") {
+        revealing = true
+        const reply = await send(message)
+        revealed = true
+        return reply
+      }
+      if (!revealing || message.action !== "current") return send(message)
+      if (revealed && !resumeFirst) {
+        const overlap = new Promise(resolve => { resumeFirst = resolve })
+        await chrome.storage.session.set({ editRefreshProbe: true })
+        await overlap
+        const reply = await send(message)
+        window.editRefreshOverlapped = true
+        return reply
+      } else {
+        resumeFirst?.()
+        await winner
+      }
+      return send(message)
+    }
+    window.restoreEditMessaging = () => { window.finishEditRefresh(); chrome.runtime.sendMessage = send }
+  })
   await control(panel, named("button", "Edit note 2")).click()
+  await until(panel, () => window.editRefreshOverlapped)
+  await panel.evaluate(() => window.restoreEditMessaging())
   await waitText(panel, "#composer-title", "Edit note")
   await control(panel, label("Your feedback")).fill("Page B edited from page A")
   await control(panel, named("button", "Save changes")).click()
