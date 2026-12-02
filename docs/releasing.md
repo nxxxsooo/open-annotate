@@ -547,26 +547,22 @@ reviewer repository, release, upstream download or synchronization step.
 
 ## Bootstrap
 
-A new package name needs one direct publish before npm accepts a Trusted Publisher.
-Once the GitHub repository has been renamed and CI is green for the release commit,
-Mingjian publishes the minimal `@nxxxsooo/open-annotate@0.0.0-bootstrap` placeholder
-under the `bootstrap` dist-tag. Run this from the placeholder directory:
+Mingjian registered the new package name by publishing
+`@nxxxsooo/open-annotate@0.0.0-bootstrap` under the `bootstrap` dist-tag.
 
-```sh
-npm login
-npm publish --access public --tag bootstrap
-npm trust github @nxxxsooo/open-annotate --file publish.yml --repo nxxxsooo/open-annotate --allow-publish --yes
-```
+**Before tagging the first full release**, open the package's **Access** page
+on npm and read back the saved Trusted Publisher connection. If it is missing,
+create it using the web form. For this package, verify GitHub Actions,
+repository `nxxxsooo/open-annotate`, workflow `publish.yml`, no environment,
+and permissions `npm publish` and `npm stage publish`. A new connection shows
+**Pending validation** until the first successful OIDC publish.
 
-npm 12.2 behaves as follows:
-
-- It processes a new package asynchronously. A `0.0.0-stage` placeholder appears at once, and the real version follows a few minutes later.
-- `npm view` returns 404 until the real version arrives.
-- `npm trust` succeeds right after the publish and grants `publish, stage publish`.
-
-Push `v0.22.0` from the release commit within two days of setting trust, while npm's
-first-trusted-publish window is open. `publish.yml` publishes `0.22.0` through OIDC.
-Verify the workflow upload and the registry's `latest` tag to confirm trusted publishing.
+The `v0.22.0` upload failed with `E404`. On 2026-12-02 the Access page showed
+no connection; Mingjian created one through the npm web form at about 10:30 UTC.
+`v0.22.1` validated it and became this package's first trusted publish.
+The diagnostic step in `publish.yml` prints the npm OIDC exchange HTTP status
+(`201` for that run). Confirm publication separately: `latest` must resolve
+to the tagged version, with the matching `gitHead` and signed provenance.
 
 For the previous package, `publish.yml` verified the bootstrap archive and skipped the upload.
 This was done for 0.5.0 on 2026-10-21 (trust id `8bb95722`).
