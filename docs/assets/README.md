@@ -36,7 +36,7 @@ document text, feedback and session labels are synthetic.
 ## Reproduce from the repository root
 
 Requires Node 22+, VHS (with ttyd and ffmpeg), Menlo or a comparable monospace font,
-Playwright Core and an installed Chromium with extension support. Use an isolated
+installed Google Chrome and the repository’s dev dependencies (`npm ci`). Use an isolated
 profile, never a personal browser profile.
 
 ```sh
@@ -44,8 +44,7 @@ mkdir -p .local/demo-release docs/assets
 npm pack @nxxxsooo/opencode-annotate@0.13.0 --ignore-scripts --pack-destination .local/demo-release
 tar -xzf .local/demo-release/nxxxsooo-opencode-annotate-0.13.0.tgz -C .local/demo-release
 vhs scripts/demo/terminal.tape
-PLAYWRIGHT_MODULE="file:///path/to/playwright-core/index.mjs" \
-  CHROMIUM_PATH="/path/to/chromium" node scripts/demo/browser.mjs
+node scripts/demo/browser.mjs
 ```
 
 The terminal launcher resets only `.local/demo-terminal/data`, uses a dedicated

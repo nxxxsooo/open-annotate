@@ -275,7 +275,7 @@ npm run install:safari
 - **Delivery**: native delivery requires a running local OpenCode TUI or AGY receiver and a connected destination. If a session drops during Send, notes remain available for retry or copying.
 - **Failed batches**: a failed batch keeps its target and batch ID for **Retry N notes & continue** while new notes stay local; if that session is permanently gone, export the notes before starting a new review. Copying a round supersedes a failed batch, and clipboard failures expose a selectable preview while keeping the round open.
 - **Out of scope**: browser-internal pages, Chrome Web Store URLs, PDFs, cross-origin iframes, Canvas, and remote SSH TUI clients. If migrating from the older Page Context extension, export its drafts and verify this replacement before retiring it.
-- **Docs and tests**: see [implementation plan](docs/annotate-html-integration-plan.md), [shipped-artifact evaluation](docs/annotate-html-evaluation.md), and [browser provenance](browser/UPSTREAM.md). `npm test`, `npm run test:smoke`, and `npm run test:browser` (`PLAYWRIGHT_MODULE`, `CHROMIUM_PATH`) verify each layer.
+- **Docs and tests**: see [implementation plan](docs/annotate-html-integration-plan.md), [shipped-artifact evaluation](docs/annotate-html-evaluation.md), and [browser provenance](browser/UPSTREAM.md). `npm test`, `npm run test:smoke`, and `npm run test:browser` (run `npm ci` first; uses installed Google Chrome over CDP with a temporary profile) verify each layer.
 
 ### Reload after browser companion updates
 

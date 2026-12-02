@@ -287,7 +287,7 @@ npm run install:safari
 - **发送**：原生投递需要本机运行着 OpenCode TUI 或 AGY 接收端，并已连接可用目标。发送中途会话掉线时，批注仍保留在本地，可继续重试或复制。
 - **失败批次**：发送失败的批次会留住原目标和批次 ID，以便用 **Retry N notes & continue** 重试，期间新增的批注留在本地；若原会话已永久关闭，先导出批注再开始新一轮审阅。复制当前轮次会覆盖待重试批次；万一剪贴板写入失败，界面会展示可手动复制的预览并保持本轮打开。
 - **不支持范围**：浏览器内置页、Chrome Web Store 页面、PDF、跨域 iframe、Canvas 以及通过 SSH 远端连接的 TUI 客户端。如果正从旧的 Page Context 扩展迁移过来，先导出旧草稿并确认新版正常后再停用旧扩展。
-- **文档与测试**：见[实现计划](docs/annotate-html-integration-plan.md)、[发布包评估](docs/annotate-html-evaluation.md)和[浏览器上游来源](browser/UPSTREAM.md)。各层测试分别运行 `npm test`、`npm run test:smoke` 和 `npm run test:browser`（`PLAYWRIGHT_MODULE`、`CHROMIUM_PATH`）。
+- **文档与测试**：见[实现计划](docs/annotate-html-integration-plan.md)、[发布包评估](docs/annotate-html-evaluation.md)和[浏览器上游来源](browser/UPSTREAM.md)。各层测试分别运行 `npm test`、`npm run test:smoke` 和 `npm run test:browser`（先运行 `npm ci`；通过 CDP 驱动已安装的 Google Chrome，使用临时配置目录）。
 
 ### 更新浏览器扩展后的重载
 
