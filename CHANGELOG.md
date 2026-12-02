@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.1 — First Open Annotate release on npm
+
+- `v0.22.0` was tagged but never reached npm. `0.22.1` is the first full
+  `@nxxxsooo/open-annotate` release and includes the rename, element picker
+  labels, and verified phrase pins described below.
+- Session discovery keeps the focused **New session** button in place when the
+  available workspaces haven't changed. Editing a note from another page waits
+  for its destination page to finish refreshing before opening the composer.
+
 ## 0.22.0 — Open Annotate
 
 - Renamed the project to Open Annotate, the npm package to
