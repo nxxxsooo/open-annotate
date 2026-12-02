@@ -34,6 +34,7 @@ export function nextPage(browser, url) {
     const page = await target.page()
     const session = await page.createCDPSession()
     await session.send("Emulation.setFocusEmulationEnabled", { enabled: true })
+    if (process.env.BROWSER_CPU_RATE) await session.send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.BROWSER_CPU_RATE) })
     return page
   })
 }
