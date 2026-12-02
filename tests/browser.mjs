@@ -1422,6 +1422,17 @@ try {
   await waitForAreaPaint()
   assert.match((await visuals()).boxes[0], /left: 90px; top: 40px/)
   const areaMarks = async () => (await visuals()).areas
+  // A panel update and its content-script paint complete in different processes.
+  const paintedAreas = async predicate => {
+    const deadline = Date.now() + 5000
+    let marks = await areaMarks()
+    while (!predicate(marks) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+      marks = await areaMarks()
+    }
+    assert.ok(predicate(marks), `Area overlay did not settle: ${JSON.stringify(marks)}`)
+    return marks
+  }
   const findArea = async id => (await areaMarks()).find(mark => mark.id === id)
   const dragMouse = async (start, end, cancel = false) => {
     await page.mouse.move(...start); await page.mouse.down(); await page.mouse.move(...end)
@@ -1432,7 +1443,7 @@ try {
   await control(panel, '#area[aria-pressed="true"]').waitFor()
   await dragMouse([90, 290], [420, 342])
   await waitText(panel, "#quote", "Second area evidence")
-  const draft = await areaMarks()
+  const draft = await paintedAreas(marks => marks.some(mark => mark.id.startsWith("draft:")))
   assert.equal(draft.length, 2)
   assert.equal(draft.find(mark => mark.id === areaNote.id).border, "dashed")
   const activeDraft = draft.find(mark => mark.id.startsWith("draft:"))
@@ -1445,12 +1456,14 @@ try {
   await control(panel, named("button", "Add note")).click()
   await waitText(panel, "#notes .note", "Review a second rectangle")
   const second = (await rpc({ action: "current" })).notes.find(note => note.comment === "Review a second rectangle")
+  await paintedAreas(marks => marks.some(mark => mark.id === second.id))
   assert.equal((await areaMarks()).length, 2)
   await page.mouse.click(350, 73)
   assert.equal(await page.evaluate(() => window.areaPageClicks), 1, "the inactive rectangle's interior passes through")
   assert.equal((await findArea(areaNote.id)).border, "dashed")
   await page.mouse.click(91, 40)
   await control(panel, `.note.is-current[data-note-id="${areaNote.id}"]`).waitFor()
+  await paintedAreas(marks => marks.some(mark => mark.id === areaNote.id && mark.border === "solid"))
   assert.equal(await page.evaluate(() => window.areaPageClicks), 1)
   assert.equal((await findArea(areaNote.id)).border, "solid")
   assert.equal((await findArea(second.id)).border, "dashed")
