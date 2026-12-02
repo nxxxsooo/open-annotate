@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises"
 import { once } from "node:events"
 import { readdir } from "node:fs/promises"
 import path from "node:path"
@@ -64,17 +63,8 @@ export async function until(page, predicate, arg, options = {}) {
 export function control(frame, selector) {
   const locator = frame.locator(selector).setTimeout(10000)
   async function withElement(action, { visible = true, timeout = 10000 } = {}) {
-    const end = Date.now() + timeout
-    do {
-      const element = await frame.$(selector)
-      if (element) {
-        try {
-          if (!visible || await element.isVisible()) return await action(element)
-        } finally { await element.dispose() }
-      }
-      await delay(25)
-    } while (Date.now() < end)
-    throw new Error(`Timed out waiting for ${selector} on ${frame.url()}`)
+    const element = await frame.waitForSelector(selector, { visible, timeout })
+    try { return await action(element) } finally { await element.dispose() }
   }
   const read = (fn, ...args) => withElement(el => el.evaluate(fn, ...args), { visible: false })
   return {
