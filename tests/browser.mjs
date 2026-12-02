@@ -707,7 +707,10 @@ try {
   await panel.evaluate(() => { window.dispatchEvent(new Event("focus")); document.getElementById("comment").focus() })
   await new Promise(resolve => setTimeout(resolve, 100))
   assert.equal(await panel.evaluate(() => document.activeElement.id), "comment")
-  await control(panel, named("button", "Discard draft")).click()
+  // Discovery can expand the session chooser over the composer while the
+  // pointer is moving. Activate the intended control by keyboard.
+  await control(panel, named("button", "Discard draft")).press("Enter")
+  await control(panel, "#composer").waitFor({ state: "hidden" })
   const now = Date.now()
   // An old session with fresh activity must lead; registration-time titles must be replaced by live ones.
   const extras = await Promise.all(Array.from({ length: 6 }, (_, index) => createReceiver({ root: targetsDirectory, sessionID: `ses_extra_${index}`,
