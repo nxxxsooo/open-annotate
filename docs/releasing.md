@@ -551,14 +551,18 @@ Mingjian registered the new package name by publishing
 `@nxxxsooo/open-annotate@0.0.0-bootstrap` under the `bootstrap` dist-tag.
 
 **Before tagging the first full release**, open the package's **Access** page
-on npm and read back the saved Trusted Publisher connection. If it is missing,
-create it using the web form. For this package, verify GitHub Actions,
+on npm and read back the saved Trusted Publisher connection. Create a missing
+connection in the web form just before tagging: its first successful OIDC
+publish must occur [within 48 hours of creation](https://github.blog/changelog/2026-10-02-unvalidated-npm-trusted-publishing-configurations-now-expire/).
+For this package, verify GitHub Actions,
 repository `nxxxsooo/open-annotate`, workflow `publish.yml`, no environment,
 and permissions `npm publish` and `npm stage publish`. A new connection shows
-**Pending validation** until the first successful OIDC publish.
+**Pending validation** until that publish validates it and exempts it from expiry.
 
 The `v0.22.0` upload failed with `E404`. On 2026-12-02 the Access page showed
-no connection; Mingjian created one through the npm web form at about 10:30 UTC.
+no connection. Expired connections remain listed there, so the empty page
+showed that the November 30 bootstrap had never created one. Mingjian created
+the connection through the npm web form at about 10:30 UTC on December 2.
 `v0.22.1` validated it and became this package's first trusted publish.
 The diagnostic step in `publish.yml` prints the npm OIDC exchange HTTP status
 (`201` for that run). Confirm publication separately: `latest` must resolve
