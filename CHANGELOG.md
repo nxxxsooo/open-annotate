@@ -9,6 +9,13 @@
   `opencode.json(c)` with `@nxxxsooo/open-annotate@latest`, keep your options,
   and run `opencode plugin list`.
 - Runtime IDs, commands, binaries, and storage and configuration paths are unchanged.
+- **Pick element** shows the element it will capture. Hovering a decorative icon
+  inside a Settings button outlines the button and labels it `button "Settings"`;
+  the same identity appears in the composer and exported feedback.
+- Text notes place a numbered pin just after the annotated phrase. Click the pin
+  or use **Show on page** to highlight the phrase, including across line breaks.
+  If the page changes and the phrase can no longer be verified, an `≈` pin
+  marks its container when that container can still be located.
 
 ## 0.21.1 — AGY review in Herdr.app
 

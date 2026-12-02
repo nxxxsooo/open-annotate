@@ -7,7 +7,7 @@ import assert from "node:assert/strict"
 import { installBridge } from "../scripts/install-bridge.mjs"
 import { createReceiver } from "../bridge/receiver.mjs"
 import { createWebReview } from "../web-review.mjs"
-import { validateReview } from "../browser/protocol.mjs"
+import { markdown, validateReview } from "../browser/protocol.mjs"
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || pathToFileURL(path.join(os.homedir(), ".agents/node_modules/playwright-core/index.mjs")).href)
 
@@ -133,6 +133,7 @@ try {
   await modalMessage({ action: "pick", mode: "element" })
   await modalPage.locator("#inner").hover()
   await alignedOverlay("#inner")
+  assert.equal(await modalPage.evaluate(() => window.overlayRoot.querySelector(".pick-label").textContent), 'p "Nested target"')
   const innerRect = await modalPage.locator("#inner").boundingBox()
   const innerClip = { x: Math.floor(innerRect.x), y: Math.floor(innerRect.y), width: 12, height: 12 }
   const paintedNested = await modalPage.screenshot({ clip: innerClip })
@@ -200,6 +201,158 @@ try {
   await alignedOverlay("#outside")
   await modalPage.locator("#outside").click()
   assert.equal(await modalPage.evaluate(() => window.captures.at(-1).anchor.selector), "#outside")
+  await modalPage.evaluate(() => {
+    document.body.style.minHeight = "220vh"
+    document.body.insertAdjacentHTML("beforeend", `<button id="gear" style="position:fixed;top:0;right:0" aria-labelledby="private-label" aria-label="Settings"><svg aria-hidden="true" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg></button><span contenteditable id="private-label">never-export-editor</span>`)
+    document.querySelector("#gear").onclick = () => { window.gearActivated = true }
+    window.scrollTo(0, 500)
+  })
+  await modalMessage({ action: "pick", mode: "element" })
+  const beforeHover = await modalPage.evaluate(() => window.captures.length)
+  await modalPage.locator("#gear circle").hover()
+  await alignedOverlay("#gear")
+  const chip = await modalPage.evaluate(() => {
+    const label = window.overlayRoot.querySelector(".pick-label")
+    const { left, right, top, bottom } = label.getBoundingClientRect()
+    return { name: label.textContent, inside: left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight,
+      messages: window.captures.length, pointerEvents: getComputedStyle(label).pointerEvents }
+  })
+  assert.deepEqual(chip, { name: 'button "Settings"', inside: true, messages: beforeHover, pointerEvents: "none" })
+  await modalPage.locator("#gear circle").click()
+  const picked = await modalPage.evaluate(() => ({ anchor: window.captures.at(-1).anchor, activated: !!window.gearActivated }))
+  assert.equal(picked.anchor.selector, "#gear")
+  assert.equal(picked.anchor.element, chip.name)
+  assert.equal(picked.activated, false)
+  assert.ok(!JSON.stringify(picked.anchor).includes("never-export"))
+  const exportAnchor = anchor => markdown({ version: 2, annotations: [{ id: "picked", page: { title: "Fixture", url },
+    kind: "comment", comment: "Review this", createdAt: new Date().toISOString(), revision: 1, anchor }] })
+  assert.match(exportAnchor(picked.anchor), /^Element: button "Settings"$/m)
+  await modalPage.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<input id="email" placeholder="Email" value="never-export-value">'))
+  const input = modalPage.locator("#email")
+  await modalMessage({ action: "pick", mode: "element" })
+  await input.hover()
+  assert.equal(await modalPage.evaluate(() => window.overlayRoot.querySelector(".pick-label").textContent), 'input "Email"')
+  await input.click()
+  const inputMarkdown = exportAnchor(await modalPage.evaluate(() => window.captures.at(-1).anchor))
+  assert.match(inputMarkdown, /^Element: input "Email"$/m)
+  assert.doesNotMatch(inputMarkdown, /never-export/)
+  await modalPage.emulateMedia({ reducedMotion: "reduce" })
+  const phraseNotes = await modalPage.evaluate(() => {
+    document.body.insertAdjacentHTML("beforeend", `<dialog id="review"><dialog id="reading" style="width:580px;height:250px;transform:none;font:18px/1.7 system-ui">
+      <h2>Review a paragraph</h2><p id="phrases">First example: shared wording. Next example: shared wording. Finally: a separate phrase.</p>
+      <div style="height:400px"></div></dialog></dialog>`)
+    document.querySelector("#review").showModal(); document.querySelector("#reading").showModal()
+    const paragraph = document.querySelector("#phrases"), text = paragraph.firstChild
+    window.expectedPhrase = quote => {
+      const start = text.data.lastIndexOf(quote), range = document.createRange()
+      range.setStart(text, start); range.setEnd(text, start + quote.length)
+      return range
+    }
+    return ["shared wording", "a separate phrase"].map((quote, index) => ({
+      id: `phrase-${index}`, anchor: AnnotateInspector.capture(paragraph, window.expectedPhrase(quote))
+    }))
+  })
+  await modalMessage({ action: "markers", notes: phraseNotes })
+  const phraseGeometry = () => modalPage.evaluate(() => {
+    const pins = [...window.overlayRoot.querySelectorAll(".pin")]
+    return ["shared wording", "a separate phrase"].map((quote, i) => {
+      const rects = [...window.expectedPhrase(quote).getClientRects()], last = rects.at(-1), pin = pins[i].getBoundingClientRect()
+      const clear = rects.every(r => pin.right <= r.left || pin.left >= r.right || pin.bottom <= r.top || pin.top >= r.bottom)
+      return [pin.x, pin.y, clear && Math.abs(pin.left - last.right - 1) < 0.05 && Math.abs(pin.bottom - last.top - 2) < 0.05]
+    })
+  })
+  const initialPins = await phraseGeometry()
+  assert.ok(initialPins.every(pin => pin[2]))
+  assert.notDeepEqual(initialPins[0], initialPins[1])
+  await modalMessage({ action: "markers", notes: phraseNotes, focus: phraseNotes[1].id })
+  assert.equal(await modalPage.evaluate(() => Math.abs(window.overlayRoot.querySelector(".phrase").getBoundingClientRect().x -
+    window.expectedPhrase("a separate phrase").getClientRects()[0].x) < .05), true)
+  const unresolved = { ...phraseNotes[0].anchor, prefix: "", suffix: "" }
+  assert.deepEqual((await modalMessage({ action: "locate", anchors: [unresolved] })).states, ["approximate"])
+  await modalMessage({ action: "reveal", anchor: phraseNotes[0].anchor })
+  assert.equal(await modalPage.evaluate(() => {
+    const expected = [...window.expectedPhrase("shared wording").getClientRects()]
+    const boxes = [...window.overlayRoot.querySelectorAll(".phrase")]
+    return boxes.length === expected.length && boxes.every((node, i) => {
+      const actual = node.getBoundingClientRect()
+      return ["x", "y", "width", "height"].every(key => Math.abs(actual[key] - expected[i][key]) < 0.05)
+    })
+  }), true)
+  const counts = await modalPage.evaluate(() => {
+    window.rangeSearches = 0
+    const resolve = AnnotateInspector.phraseRanges
+    AnnotateInspector.phraseRanges = (...args) => { window.rangeSearches++; return resolve(...args) }
+    const before = window.captures.length
+    document.querySelector("#reading").scrollTop += 25
+    return before
+  })
+  await modalPage.waitForFunction(y => window.overlayRoot.querySelector(".pin").getBoundingClientRect().y < y, initialPins[0][1])
+  assert.ok((await phraseGeometry()).every(pin => pin[2]))
+  assert.deepEqual(await modalPage.evaluate(() => [window.captures.length, window.rangeSearches]), [counts, 0])
+  if (!process.env.SKIP_SCREENSHOTS) await modalPage.screenshot({ path: path.join(artifacts, "range-pins.png"), clip: await modalPage.locator("#reading").boundingBox() })
+  await modalPage.evaluate(() => { document.querySelector("#phrases").firstChild.data = "Changed evidence: shared wording." })
+  await modalPage.waitForFunction(() => window.overlayRoot.querySelector(".pin.approximate")?.textContent === "≈1")
+  assert.equal(await modalPage.evaluate(() => {
+    const pin = window.overlayRoot.querySelector(".pin").getBoundingClientRect(), p = document.querySelector("#phrases").getBoundingClientRect()
+    return Math.abs(pin.x - p.x + 10) < .05 && Math.abs(pin.y - p.y + 10) < .05 && !window.overlayRoot.querySelector(".phrase")
+  }), true)
+  assert.deepEqual(await modalPage.evaluate(() => {
+    const paragraph = document.querySelector("#phrases")
+    paragraph.innerHTML = '<b>Before 😀</b><span contenteditable>never-read-editor</span><span hidden>never-read-hidden</span> after'
+    const range = document.createRange(); range.selectNodeContents(paragraph)
+    const anchor = AnnotateInspector.capture(paragraph, range)
+    return AnnotateInspector.phraseRanges(paragraph, anchor).map(range => range.toString())
+  }), ["Before 😀", " after"])
+  const denseNotes = await modalPage.evaluate(() => {
+    const p = document.querySelector("#phrases")
+    p.style.cssText = "width:18ch;padding:0;font:20px/1.2 monospace"
+    p.textContent = "Adjacent phrases wrap across lines here. 紧凑中文批注也能读清。"
+    document.querySelector("#reading").scrollTop = 0
+    const quotes = ["Adjacent ", "phrases", "wrap across lines here.", "紧凑中文", "批注也能读清"]
+    window.denseRanges = quotes.map(quote => {
+      const start = p.firstChild.data.indexOf(quote), r = document.createRange()
+      r.setStart(p.firstChild, start); r.setEnd(p.firstChild, start + quote.length)
+      return r
+    })
+    return window.denseRanges.map((r, i) => ({ id: `dense-${i}`, anchor: AnnotateInspector.capture(p, r) }))
+  })
+  await modalMessage({ action: "markers", notes: denseNotes })
+  const dense = await modalPage.evaluate(() => {
+    const pins = [...window.overlayRoot.querySelectorAll(".footnote")]
+    const lines = window.denseRanges.map(range => [...range.getClientRects()])
+    return { wrapped: lines[2].length > 1, adjacent: lines[0][0].top === lines[1][0].top,
+      pins: pins.map(pin => {
+        const box = pin.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2
+        return { x, y, hittable: window.overlayRoot.elementFromPoint(x, y) === pin,
+          clear: lines.flat().every(r => box.right <= r.left || box.left >= r.right || box.bottom <= r.top || box.top >= r.bottom) }
+      }) }
+  })
+  assert.ok(dense.wrapped && dense.adjacent)
+  assert.equal(dense.pins.length, denseNotes.length)
+  for (const [i, pin] of dense.pins.entries()) {
+    assert.ok(pin.clear && pin.hittable)
+    await modalPage.mouse.click(pin.x, pin.y)
+    assert.equal(await modalPage.evaluate(i => {
+      const mark = window.overlayRoot.querySelector(".phrase")?.getBoundingClientRect()
+      const first = window.denseRanges[i].getClientRects()[0]
+      return mark && Math.abs(mark.x - first.x) < .05 && Math.abs(mark.y - first.y) < .05
+    }, i), true)
+  }
+  if (!process.env.SKIP_SCREENSHOTS) await modalPage.screenshot({ path: path.join(artifacts, "range-pins-dense.png"), clip: await modalPage.locator("#reading").boundingBox() })
+  const edgeAnchor = await modalPage.evaluate(() => {
+    document.querySelector("#reading").close(); document.querySelector("#review").close()
+    document.body.insertAdjacentHTML("beforeend", '<span id="edge" style="position:fixed;right:0;top:40px">Last word</span>')
+    const node = document.querySelector("#edge"), range = document.createRange()
+    range.selectNodeContents(node)
+    return AnnotateInspector.capture(node, range)
+  })
+  await modalMessage({ action: "markers", notes: [{ id: "edge", anchor: edgeAnchor }] })
+  assert.equal(await modalPage.evaluate(() => {
+    const pin = window.overlayRoot.querySelector(".footnote").getBoundingClientRect()
+    return pin.left >= 0 && Math.abs(pin.right + 1 - document.querySelector("#edge").getBoundingClientRect().left) < .05
+  }), true)
+  passed.push("Superscript pins clear every annotated fragment in adjacent, wrapped and CJK text at 1.2 line height and each responds to its own click")
+  passed.push("Verified text pins and reveal follow distinct phrases in a nested modal, cache across scroll, and flag approximate placement after edits")
   await modalPage.evaluate(() => window.__opencodeAnnotate.dispose())
   assert.equal(await modalPage.locator("[data-opencode-annotate]").count(), 0)
   await modalPage.close()
@@ -324,8 +477,11 @@ try {
   await page.locator("#target").click()
   assert.equal(await page.evaluate(() => window.clicked), 1)
   await panel.getByRole("button", { name: "Pick element", exact: true }).click()
+  await page.locator("#gear").evaluate(button => button.append("Preferences"))
+  await page.locator("#gear svg").hover()
+  if (!process.env.SKIP_SCREENSHOTS) await page.screenshot({ path: path.join(artifacts, "picker-label.png") })
   await page.locator("#gear svg").click()
-  await panel.locator("#quote").filter({ hasText: "Settings" }).waitFor()
+  await panel.locator("#quote").filter({ hasText: 'button "Settings" · Preferences' }).waitFor()
   assert.equal(await panel.getByRole("status").evaluate(el => el.classList.contains("error")), false)
   await panel.getByRole("button", { name: "Discard draft", exact: true }).click()
   passed.push("Failed picks exit interception immediately and a valid pick clears the old error")
@@ -359,7 +515,7 @@ try {
   await pick("#public")
   await panel.locator("#switch-notice").waitFor()
   if (!process.env.SKIP_SCREENSHOTS) await panel.screenshot({ path: path.join(artifacts, "panel-draft-switch.png") })
-  assert.equal(await panel.locator("#quote").textContent(), "Run the workflow")
+  assert.equal(await panel.locator("#quote").textContent(), 'button "Run the workflow"')
   assert.equal(await panel.getByLabel("Your feedback").inputValue(), "Feedback belongs to the workflow button.")
   await panel.getByRole("button", { name: "Keep editing", exact: true }).click()
   await pick("#public")
@@ -1066,6 +1222,7 @@ try {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
     return chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => ({
       url: location.href, boxes: [...(globalThis.__testRoot?.querySelectorAll(".box") || [])].map(node => node.style.cssText),
+      label: globalThis.__testRoot?.querySelector(".pick-label")?.textContent,
       pins: [...(globalThis.__testRoot?.querySelectorAll(".pin") || [])].map(node => node.textContent),
       areas: [...(globalThis.__testRoot?.querySelectorAll(".area-mark") || [])].map(node => {
         const { x, y, width, height } = node.getBoundingClientRect()
@@ -1106,6 +1263,7 @@ try {
     await rpc({ action: "pick", mode: "element" })
     await inner.locator("#inside").hover()
     const visuals = await frameVisuals()
+    assert.deepEqual(visuals.map(item => item.result.label).filter(Boolean), ['p "Inner frame selectable text"'])
     const innerBoxes = visuals.filter(item => item.result.url.includes("/frames/inner")).flatMap(item => item.result.boxes)
     assert.ok(innerBoxes.some(style => style.includes("width:")), JSON.stringify(visuals))
     assert.ok(visuals.filter(item => !item.result.url.includes("/frames/inner")).every(item => !item.result.boxes.some(style => style.includes("width:"))), "outer frames must not highlight frame elements")
