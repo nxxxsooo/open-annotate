@@ -1,6 +1,6 @@
 (() => {
   if (globalThis.__opencodeAnnotate === true) throw new Error("Refresh this page once to update annotation tools. Saved notes will remain.")
-  if (globalThis.__opencodeAnnotate?.version === 10) return
+  if (globalThis.__opencodeAnnotate?.version === 11) return
   globalThis.__opencodeAnnotate?.dispose()
   if (!["text/html", "application/xhtml+xml"].includes(document.contentType)) throw new Error("Only HTML pages are supported")
   const listeners = new AbortController()
@@ -15,6 +15,7 @@
   const style = document.createElement("style")
   style.textContent = `
     .box{position:fixed;pointer-events:none;border:2px solid #c96442;background:#c9644210}
+    .pick-label{position:fixed;pointer-events:none;box-sizing:border-box;max-width:100vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid #fff;border-radius:5px;padding:2px 6px;background:#c96442;color:#fff;font:600 12px/1.4 system-ui}
     .area{box-sizing:border-box}
     .pin{position:fixed;display:grid;place-items:center;background:#c96442;color:#fff;border:2px solid #fff;border-radius:50%;font:600 12px/1 system-ui;width:26px;height:26px;pointer-events:none}
     .area-mark{border-style:dashed}
@@ -31,6 +32,15 @@
   root.append(style); document.documentElement.append(host)
   const areaLayer = document.createElement("div"); areaLayer.className = "area-layer"; root.append(areaLayer)
   const box = document.createElement("div"); box.className = "box"
+  const label = document.createElement("span"); label.className = "pick-label"
+  let hoverTarget, hoverPoint, hoverFrame
+  function clearHover() {
+    hoverTarget = null
+    hoverPoint = null
+    cancelAnimationFrame(hoverFrame)
+    label.remove()
+    if (mode === "element") box.remove()
+  }
   const highlight = document.createElement("div"); highlight.className = "box"
   const shield = document.createElement("div")
   shield.style.cssText = "position:fixed;inset:0;pointer-events:auto;cursor:crosshair;touch-action:none"
@@ -48,7 +58,7 @@
     const parent = modal || document.documentElement
     const move = host.parentElement !== parent
     const changed = move || force || next.length !== modals.length || next.some((node, index) => node !== modals[index])
-    if (changed && mode === "element") box.remove()
+    if (changed) clearHover()
     if (changed && host.matches(":popover-open")) host.hidePopover()
     if (move) parent.append(host)
     if (!host.matches(":popover-open")) host.showPopover()
@@ -64,7 +74,7 @@
   function setMode(value, notify = true) {
     if (mode === value) return
     areaEvents?.abort(); areaEvents = null
-    clearDrag(); shield.remove(); box.remove()
+    clearHover(); clearDrag(); shield.remove(); box.remove()
     cancelAdjust()
     mode = value
     areaLayer.classList.toggle("passive", !!mode)
@@ -213,21 +223,44 @@
   }
   on(document, "selectionchange", () => { clearTimeout(timer); timer = setTimeout(selection, 160) })
   on(document, "pointerup", selection)
-  const hover = event => {
+  function preview(target, force = false) {
     if (mode !== "element") return
     syncLayer()
-    if (["iframe", "frame", "frameset"].includes(event.target.localName)) {
-      box.remove()
-      if (event.target.localName !== "frameset") {
-        try { if (!event.target.contentDocument) throw new Error() }
+    const changed = hoverTarget !== target
+    if (!changed && !force) return
+    hoverTarget = target
+    if (!target || ["iframe", "frame", "frameset"].includes(target.localName)) {
+      box.remove(); label.remove()
+      if (changed && target && target.localName !== "frameset") {
+        try { if (!target.contentDocument) throw new Error() }
         catch { send(null, "This frame is from another site; Annotate can't read it", true) }
       }
       return
     }
-    root.append(box)
-    const rect = event.target.getBoundingClientRect()
+    let pick
+    try { pick = AnnotateInspector.pickTarget(target) } catch { box.remove(); label.remove(); return }
+    const rect = pick.element.getBoundingClientRect()
+    label.textContent = pick.name
+    root.append(box, label)
     paint(box, rect)
+    const { width, height } = label.getBoundingClientRect()
+    label.style.left = `${Math.max(0, Math.min(rect.left, document.documentElement.clientWidth - width))}px`
+    const above = rect.top - height - 2
+    label.style.top = `${Math.max(0, Math.min(above >= 0 ? above : rect.bottom + 2, innerHeight - height))}px`
   }
+  const hover = event => {
+    if (mode !== "element") return
+    preview(event.target)
+    hoverPoint = point(event)
+  }
+  function refreshHover() {
+    if (!hoverPoint) return
+    cancelAnimationFrame(hoverFrame)
+    hoverFrame = requestAnimationFrame(() => {
+      if (hoverPoint) preview(document.elementFromPoint(hoverPoint.x, hoverPoint.y), true)
+    })
+  }
+  on(document, "pointerout", event => { if (!event.relatedTarget) clearHover() }, { capture: true })
   on(document, "mousemove", hover, { capture: true })
   on(document, "pointerover", hover, { capture: true })
   on(document, "pointerdown", event => { if (mode === "element") { event.preventDefault(); event.stopImmediatePropagation() } }, { capture: true })
@@ -338,11 +371,13 @@
       pin.style.cssText = `left:${rect.left - 10}px;top:${rect.top - 10}px`; root.append(pin)
     }
   }
-  on(document, "scroll", draw, { capture: true, passive: true }); on(window, "resize", draw)
+  function viewportChanged() { draw(); refreshHover() }
+  on(document, "scroll", viewportChanged, { capture: true, passive: true }); on(window, "resize", viewportChanged)
   const observer = new MutationObserver(records => {
     // showModal/close mutate `open`; observe it as well as removed dialogs.
     // Force a raise even if a dialog closes and reopens in one mutation batch.
     syncLayer(records.some(record => record.type === "attributes" && record.target.localName === "dialog"))
+    refreshHover()
     clearTimeout(timer); timer = setTimeout(draw, 160)
   })
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open"] })
@@ -361,6 +396,6 @@
     try { chrome.runtime.onMessage.removeListener(onMessage) } catch { /* previous extension context may already be invalidated */ }
     delete globalThis.__opencodeAnnotate
   }
-  globalThis.__opencodeAnnotate = { dispose, version: 10 }
+  globalThis.__opencodeAnnotate = { dispose, version: 11 }
   send(null, null, true, true)
 })();

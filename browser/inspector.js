@@ -51,6 +51,34 @@
   }
   const editable = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])'
   const excluded = `${editable},script,style,noscript,template,[hidden],[aria-hidden="true"]`
+  function validateTarget(element) {
+    if (!element || element.getRootNode() !== document) throw new Error("Select content in the main page")
+    const style = getComputedStyle(element)
+    if (element.closest("[hidden],script,style,noscript,template") || style.display === "none" || style.visibility === "hidden") throw new Error("Choose a visible page element")
+    if (["iframe", "frame"].includes(element.localName)) throw new Error("This frame is from another site; Annotate can't read it")
+    if (["canvas", "embed", "object"].includes(element.localName)) throw new Error("This content type is unsupported")
+  }
+  function pickTarget(target) {
+    let element = target
+    if (target?.closest("[aria-hidden=true]")) element = target.closest('button,a,[role="button"]') || target.parentElement
+    if (!element) throw new Error("Choose a visible page element")
+    element = element.closest(editable) || element
+    validateTarget(element)
+    const omitted = textFilter()
+    if (omitted(element) && !element.matches(editable)) throw new Error("Choose a visible page element")
+    const directText = node => {
+      if (!node || omitted(node)) return ""
+      for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE && child.data.trim()) return child.data.trim().slice(0, 60)
+      }
+      return ""
+    }
+    const labelledBy = (element.getAttribute("aria-labelledby") || "").trim().split(/\s+/).slice(0, 4)
+    const name = labelledBy.map(id => id && directText(document.getElementById(id))).filter(Boolean).join(" ") ||
+      element.getAttribute("aria-label")?.trim() || element.getAttribute("alt")?.trim() || element.getAttribute("title")?.trim() ||
+      element.dataset.element?.trim() || directText(element) || element.getAttribute("role")?.trim() || element.localName
+    return { element, name: name.slice(0, 60) }
+  }
   function textFilter() {
     const cache = new WeakMap()
     return function omitted(element) {
@@ -87,27 +115,21 @@
     return safeText(contents, omitted).trim() || element.getAttribute("aria-label") || element.getAttribute("alt") || element.localName
   }
   function capture(element, range) {
-    if (!element || element.getRootNode() !== document) throw new Error("Select content in the main page")
-    // Decorative SVGs commonly carry aria-hidden. Point to their visible control instead.
-    if (!range && element.closest("[aria-hidden=true]")) element = element.closest('button,a,[role="button"]') || element.parentElement
-    if (!element) throw new Error("Choose a visible page element")
-    const style = getComputedStyle(element)
-    if (element.closest("[hidden],script,style,noscript,template") || style.display === "none" || style.visibility === "hidden") throw new Error("Choose a visible page element")
-    if (["iframe", "frame"].includes(element.localName)) throw new Error("This frame is from another site; Annotate can't read it")
-    if (["canvas", "embed", "object"].includes(element.localName)) throw new Error("This content type is unsupported")
+    const pick = range ? null : pickTarget(element)
+    if (pick) element = pick.element
+    else validateTarget(element)
     const omitted = textFilter()
-    const contents = document.createRange(); contents.selectNodeContents(element)
-    const visibleText = safeText(contents, omitted).trim()
     const container = element.closest("p,li,blockquote,pre,td,th,section,article,main") || element
-    let quote = "", prefix = "", suffix = ""
+    let name = pick?.name, quote = "", prefix = "", suffix = ""
     if (range) {
+      const contents = document.createRange(); contents.selectNodeContents(element)
+      name = identifyElement(element, safeText(contents, omitted).trim())
       quote = safeText(range, omitted)
       if (!quote.trim()) throw new Error("Editable values are private. Use Pick an element to annotate the control itself.")
       const before = document.createRange(); before.selectNodeContents(container); before.setEnd(range.startContainer, range.startOffset)
       const after = document.createRange(); after.selectNodeContents(container); after.setStart(range.endContainer, range.endOffset)
       prefix = [...safeText(before, omitted)].slice(-160).join(""); suffix = [...safeText(after, omitted)].slice(0, 160).join("")
     } else {
-      element = element.closest(editable) || element
       quote = elementText(element, omitted)
       for (const [sibling, side] of [[element.previousElementSibling, "before"], [element.nextElementSibling, "after"]]) {
         if (!sibling) continue
@@ -119,7 +141,7 @@
     if (quote.length > 4000) throw new Error("Choose at most 4000 characters")
     const rect = (range || element).getBoundingClientRect()
     return { type: range ? "text" : "element", quote, prefix, suffix, selector: selector(element), fullPath: selector(element),
-      element: identifyElement(element, visibleText), styles: getComputedSnapshot(element), accessibility: getA11yInfo(element),
+      element: name, styles: getComputedSnapshot(element), accessibility: getA11yInfo(element),
       rect: Object.fromEntries(["x", "y", "width", "height"].map(key => [key, Math.round(rect[key])])),
       viewport: { width: innerWidth, height: innerHeight, scrollX, scrollY } }
   }
@@ -196,5 +218,5 @@
     }
     return selectors.length ? { selectors, url: location.href } : null
   }
-  globalThis.AnnotateInspector = { capture, captureArea, text: elementText, frame }
+  globalThis.AnnotateInspector = { capture, captureArea, pickTarget, text: elementText, frame }
 })();

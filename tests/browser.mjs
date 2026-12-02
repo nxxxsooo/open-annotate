@@ -133,6 +133,7 @@ try {
   await modalMessage({ action: "pick", mode: "element" })
   await modalPage.locator("#inner").hover()
   await alignedOverlay("#inner")
+  assert.equal(await modalPage.evaluate(() => window.overlayRoot.querySelector(".pick-label").textContent), "Nested target")
   const innerRect = await modalPage.locator("#inner").boundingBox()
   const innerClip = { x: Math.floor(innerRect.x), y: Math.floor(innerRect.y), width: 12, height: 12 }
   const paintedNested = await modalPage.screenshot({ clip: innerClip })
@@ -200,6 +201,29 @@ try {
   await alignedOverlay("#outside")
   await modalPage.locator("#outside").click()
   assert.equal(await modalPage.evaluate(() => window.captures.at(-1).anchor.selector), "#outside")
+  await modalPage.evaluate(() => {
+    document.body.style.minHeight = "220vh"
+    document.body.insertAdjacentHTML("beforeend", `<button id="gear" style="position:fixed;top:0;right:0" aria-labelledby="private-label" aria-label="Settings"><svg aria-hidden="true" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg></button><span contenteditable id="private-label">never-export-editor</span>`)
+    document.querySelector("#gear").onclick = () => { window.gearActivated = true }
+    window.scrollTo(0, 500)
+  })
+  await modalMessage({ action: "pick", mode: "element" })
+  const beforeHover = await modalPage.evaluate(() => window.captures.length)
+  await modalPage.locator("#gear circle").hover()
+  await alignedOverlay("#gear")
+  const chip = await modalPage.evaluate(() => {
+    const label = window.overlayRoot.querySelector(".pick-label")
+    const { left, right, top, bottom } = label.getBoundingClientRect()
+    return { name: label.textContent, inside: left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight,
+      messages: window.captures.length, pointerEvents: getComputedStyle(label).pointerEvents }
+  })
+  assert.deepEqual(chip, { name: "Settings", inside: true, messages: beforeHover, pointerEvents: "none" })
+  await modalPage.locator("#gear circle").click()
+  const picked = await modalPage.evaluate(() => ({ anchor: window.captures.at(-1).anchor, activated: !!window.gearActivated }))
+  assert.equal(picked.anchor.selector, "#gear")
+  assert.equal(picked.anchor.element, chip.name)
+  assert.equal(picked.activated, false)
+  assert.ok(!JSON.stringify(picked.anchor).includes("never-export"))
   await modalPage.evaluate(() => window.__opencodeAnnotate.dispose())
   assert.equal(await modalPage.locator("[data-opencode-annotate]").count(), 0)
   await modalPage.close()
@@ -324,8 +348,11 @@ try {
   await page.locator("#target").click()
   assert.equal(await page.evaluate(() => window.clicked), 1)
   await panel.getByRole("button", { name: "Pick element", exact: true }).click()
+  await page.locator("#gear").evaluate(button => button.append("Preferences"))
+  await page.locator("#gear svg").hover()
+  if (!process.env.SKIP_SCREENSHOTS) await page.screenshot({ path: path.join(artifacts, "picker-label.png") })
   await page.locator("#gear svg").click()
-  await panel.locator("#quote").filter({ hasText: "Settings" }).waitFor()
+  await panel.locator("#quote").filter({ hasText: "Settings · Preferences" }).waitFor()
   assert.equal(await panel.getByRole("status").evaluate(el => el.classList.contains("error")), false)
   await panel.getByRole("button", { name: "Discard draft", exact: true }).click()
   passed.push("Failed picks exit interception immediately and a valid pick clears the old error")
@@ -1066,6 +1093,7 @@ try {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
     return chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => ({
       url: location.href, boxes: [...(globalThis.__testRoot?.querySelectorAll(".box") || [])].map(node => node.style.cssText),
+      label: globalThis.__testRoot?.querySelector(".pick-label")?.textContent,
       pins: [...(globalThis.__testRoot?.querySelectorAll(".pin") || [])].map(node => node.textContent),
       areas: [...(globalThis.__testRoot?.querySelectorAll(".area-mark") || [])].map(node => {
         const { x, y, width, height } = node.getBoundingClientRect()
@@ -1106,6 +1134,7 @@ try {
     await rpc({ action: "pick", mode: "element" })
     await inner.locator("#inside").hover()
     const visuals = await frameVisuals()
+    assert.deepEqual(visuals.map(item => item.result.label).filter(Boolean), ["Inner frame selectable text"])
     const innerBoxes = visuals.filter(item => item.result.url.includes("/frames/inner")).flatMap(item => item.result.boxes)
     assert.ok(innerBoxes.some(style => style.includes("width:")), JSON.stringify(visuals))
     assert.ok(visuals.filter(item => !item.result.url.includes("/frames/inner")).every(item => !item.result.boxes.some(style => style.includes("width:"))), "outer frames must not highlight frame elements")
