@@ -53,6 +53,33 @@ jobs:
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Diagnose npm trusted publishing
+        if: steps.registry.outputs.exists != 'true'
+        continue-on-error: true
+        run: |
+          npm --version
+          node --input-type=module <<'JS'
+          const endpoint = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL)
+          endpoint.searchParams.set('audience', 'npm:registry.npmjs.org')
+          const options = { redirect: 'error', signal: AbortSignal.timeout(15000) }
+          const github = await fetch(endpoint, { ...options, headers: { Authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` } })
+          if (!github.ok) throw new Error(`GitHub OIDC request returned HTTP ${github.status}`)
+          const { value } = await github.json()
+          const claims = JSON.parse(Buffer.from(value.split('.')[1], 'base64url'))
+          const fields = ['repository', 'repository_owner', 'workflow_ref', 'job_workflow_ref', 'ref', 'environment', 'run_attempt']
+          console.log('OIDC claims:', JSON.stringify(Object.fromEntries(fields.map(key => [key, claims[key] ?? null]))))
+          // npm CLI lib/utils/oidc.js: POST with the ID token as bearer and no body.
+          const exchange = await fetch('https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@nxxxsooo%2fopen-annotate',
+            { ...options, method: 'POST', headers: { Authorization: `Bearer ${value}` } })
+          console.log(`npm exchange HTTP ${exchange.status}`)
+          if (!exchange.ok) {
+            const body = await exchange.json().catch(() => ({}))
+            const message = typeof body.message === 'string' ? body.message : typeof body.error === 'string' ? body.error : exchange.statusText
+            console.log('Registry error:', JSON.stringify(message.replaceAll(value, '[redacted]').replace(/(?:npm_\w+|eyJ[\w.-]+)/g, '[redacted]').slice(0, 500)))
+          }
+          JS
       - name: Publish through trusted publishing
         if: steps.registry.outputs.exists != 'true'
+        env:
+          NPM_CONFIG_LOGLEVEL: verbose
         run: npm publish --access public
