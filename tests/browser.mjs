@@ -940,6 +940,8 @@ try {
   if (!await control(panel, "#session-options").isVisible()) await control(panel, named("button", "Change destination session")).click()
   const workspaceButton = control(panel, named("button", "New session in browser-workspace /browser-workspace"))
   await workspaceButton.waitFor()
+  // The chooser becomes visible before its connection probe unlocks the rows.
+  await control(panel, "#workspaces button:enabled").waitFor()
   assert.equal(await workspaceButton.evaluate(button => {
     button.focus()
     document.querySelector("#session-sort").dispatchEvent(new Event("change"))
