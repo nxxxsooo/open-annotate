@@ -256,8 +256,9 @@ try {
   const phraseGeometry = () => modalPage.evaluate(() => {
     const pins = [...window.overlayRoot.querySelectorAll(".pin")]
     return ["shared wording", "a separate phrase"].map((quote, i) => {
-      const { x, y } = window.expectedPhrase(quote).getClientRects()[0], pin = pins[i].getBoundingClientRect()
-      return [pin.x, pin.y, Math.abs(pin.x - x + 10) < 0.05 && Math.abs(pin.y - y + 10) < 0.05]
+      const rects = [...window.expectedPhrase(quote).getClientRects()], last = rects.at(-1), pin = pins[i].getBoundingClientRect()
+      const clear = rects.every(r => pin.right <= r.left || pin.left >= r.right || pin.bottom <= r.top || pin.top >= r.bottom)
+      return [pin.x, pin.y, clear && Math.abs(pin.left - last.right - 1) < 0.05 && Math.abs(pin.bottom - last.top - 2) < 0.05]
     })
   })
   const initialPins = await phraseGeometry()
@@ -302,6 +303,55 @@ try {
     const anchor = AnnotateInspector.capture(paragraph, range)
     return AnnotateInspector.phraseRanges(paragraph, anchor).map(range => range.toString())
   }), ["Before 😀", " after"])
+  const denseNotes = await modalPage.evaluate(() => {
+    const p = document.querySelector("#phrases")
+    p.style.cssText = "width:18ch;padding:0;font:20px/1.2 monospace"
+    p.textContent = "Adjacent phrases wrap across lines here. 紧凑中文批注也能读清。"
+    document.querySelector("#reading").scrollTop = 0
+    const quotes = ["Adjacent ", "phrases", "wrap across lines here.", "紧凑中文", "批注也能读清"]
+    window.denseRanges = quotes.map(quote => {
+      const start = p.firstChild.data.indexOf(quote), r = document.createRange()
+      r.setStart(p.firstChild, start); r.setEnd(p.firstChild, start + quote.length)
+      return r
+    })
+    return window.denseRanges.map((r, i) => ({ id: `dense-${i}`, anchor: AnnotateInspector.capture(p, r) }))
+  })
+  await modalMessage({ action: "markers", notes: denseNotes })
+  const dense = await modalPage.evaluate(() => {
+    const pins = [...window.overlayRoot.querySelectorAll(".footnote")]
+    const lines = window.denseRanges.map(range => [...range.getClientRects()])
+    return { wrapped: lines[2].length > 1, adjacent: lines[0][0].top === lines[1][0].top,
+      pins: pins.map(pin => {
+        const box = pin.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2
+        return { x, y, hittable: window.overlayRoot.elementFromPoint(x, y) === pin,
+          clear: lines.flat().every(r => box.right <= r.left || box.left >= r.right || box.bottom <= r.top || box.top >= r.bottom) }
+      }) }
+  })
+  assert.ok(dense.wrapped && dense.adjacent)
+  assert.equal(dense.pins.length, denseNotes.length)
+  for (const [i, pin] of dense.pins.entries()) {
+    assert.ok(pin.clear && pin.hittable)
+    await modalPage.mouse.click(pin.x, pin.y)
+    assert.equal(await modalPage.evaluate(i => {
+      const mark = window.overlayRoot.querySelector(".phrase")?.getBoundingClientRect()
+      const first = window.denseRanges[i].getClientRects()[0]
+      return mark && Math.abs(mark.x - first.x) < .05 && Math.abs(mark.y - first.y) < .05
+    }, i), true)
+  }
+  if (!process.env.SKIP_SCREENSHOTS) await modalPage.screenshot({ path: path.join(artifacts, "range-pins-dense.png"), clip: await modalPage.locator("#reading").boundingBox() })
+  const edgeAnchor = await modalPage.evaluate(() => {
+    document.querySelector("#reading").close(); document.querySelector("#review").close()
+    document.body.insertAdjacentHTML("beforeend", '<span id="edge" style="position:fixed;right:0;top:40px">Last word</span>')
+    const node = document.querySelector("#edge"), range = document.createRange()
+    range.selectNodeContents(node)
+    return AnnotateInspector.capture(node, range)
+  })
+  await modalMessage({ action: "markers", notes: [{ id: "edge", anchor: edgeAnchor }] })
+  assert.equal(await modalPage.evaluate(() => {
+    const pin = window.overlayRoot.querySelector(".footnote").getBoundingClientRect()
+    return pin.left >= 0 && Math.abs(pin.right + 1 - document.querySelector("#edge").getBoundingClientRect().left) < .05
+  }), true)
+  passed.push("Superscript pins clear every annotated fragment in adjacent, wrapped and CJK text at 1.2 line height and each responds to its own click")
   passed.push("Verified text pins and reveal follow distinct phrases in a nested modal, cache across scroll, and flag approximate placement after edits")
   await modalPage.evaluate(() => window.__opencodeAnnotate.dispose())
   assert.equal(await modalPage.locator("[data-opencode-annotate]").count(), 0)

@@ -1,6 +1,6 @@
 (() => {
   if (globalThis.__opencodeAnnotate === true) throw new Error("Refresh this page once to update annotation tools. Saved notes will remain.")
-  if (globalThis.__opencodeAnnotate?.version === 12) return
+  if (globalThis.__opencodeAnnotate?.version === 13) return
   globalThis.__opencodeAnnotate?.dispose()
   if (!["text/html", "application/xhtml+xml"].includes(document.contentType)) throw new Error("Only HTML pages are supported")
   const listeners = new AbortController()
@@ -20,6 +20,8 @@
     .phrase{box-sizing:border-box}
     .approximate{border-style:dashed}
     .pin{position:fixed;display:grid;place-items:center;background:#c96442;color:#fff;border:2px solid #fff;border-radius:50%;font:600 12px/1 system-ui;width:26px;height:26px;pointer-events:none}
+    .footnote{box-sizing:border-box;width:auto;height:14px;min-width:14px;padding:0 2px;border-width:1px;border-radius:7px;font-size:10px;pointer-events:auto;cursor:pointer}
+    .area-layer.passive ~ .footnote{pointer-events:none}
     .area-mark{border-style:dashed}
     .area-mark.is-active{border-style:solid;z-index:1}
     .area-mark .pin,.edge,.handle{position:absolute;touch-action:none}
@@ -209,7 +211,12 @@
       catch (error) { send(null, error.message, true) }
     } else void areaGesture("area-focus", marker)
   }, { capture: true })
-  on(window, "click", event => { if (event.target === host && !mode) block(event) }, { capture: true })
+  on(window, "click", event => {
+    if (event.target !== host || mode) return
+    block(event)
+    const pin = root.elementFromPoint(event.clientX, event.clientY)?.closest(".footnote")
+    if (pin) showHighlight(markers[Number(pin.dataset.index)].anchor)
+  }, { capture: true })
   on(window, "keydown", event => {
     if (event.key === "Escape" && areaDrag) { block(event); cancelAdjust() }
   }, { capture: true })
@@ -307,16 +314,18 @@
         window.scrollTo({ left: x + (width - innerWidth) / 2, top: y + (height - innerHeight) / 2, behavior })
         respond({ ok: true }); return
       }
-      highlighted = message.anchor
       if (ranges?.length) scrollToPhrase(ranges[0], behavior)
       else element.scrollIntoView({ block: "center", inline: "nearest", behavior })
-      draw()
-      clearTimeout(highlightTimer)
-      highlightTimer = setTimeout(() => { highlighted = null; draw() }, 1600)
+      showHighlight(message.anchor)
       respond({ ok: true })
     }
   }
   chrome.runtime.onMessage.addListener(onMessage)
+  function showHighlight(anchor) {
+    highlighted = anchor; draw()
+    clearTimeout(highlightTimer)
+    highlightTimer = setTimeout(() => { highlighted = null; draw() }, 1600)
+  }
   function resolve(anchor) {
     if (anchor.type === "area") return { state: "located" }
     try {
@@ -396,6 +405,32 @@
     }
     areaLayer.replaceChildren(...draws)
   }
+  function footnotePosition(rects, width, height, occupied) {
+    const visible = rects.filter(r => r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight)
+    if (!visible.length) return
+    const first = visible[0], last = visible.at(-1)
+    // Try the superscript at the end, then the leading side. If both are
+    // crowded, move vertically rather than covering a neighboring annotation.
+    const sides = [[last.right + 1, last], [first.left - width - 1, first]]
+    // A fully annotated line can still have room in its margin.
+    let leftEdge = last.left, rightEdge = last.right
+    for (const rect of occupied) {
+      if (rect.bottom <= last.top - height || rect.top >= last.bottom) continue
+      leftEdge = Math.min(leftEdge, rect.left); rightEdge = Math.max(rightEdge, rect.right)
+    }
+    sides.push([rightEdge + 1, last], [leftEdge - width - 1, last])
+    for (let step = 0; step <= Math.ceil(innerHeight / height); step++) {
+      for (const [x, line] of sides) {
+        if (!step && (x < 0 || x + width > innerWidth)) continue
+        const left = Math.max(0, Math.min(innerWidth - width, x))
+        for (const dy of step ? [-step * height, step * height] : [0]) {
+          const top = Math.max(0, Math.min(innerHeight - height, line.top - height + 2 + dy))
+          const box = new DOMRect(left, top, width, height)
+          if (!occupied.some(r => box.left < r.right && box.right > r.left && box.top < r.bottom && box.bottom > r.top)) return box
+        }
+      }
+    }
+  }
   function draw() {
     syncLayer()
     drawArea()
@@ -403,12 +438,24 @@
     const focused = markerFocus && markers.find(note => note.id === markerFocus)?.anchor
     drawHighlight(highlighted || (focused?.type === "text" && focused))
     for (const child of [...root.children]) if (child.classList.contains("pin")) child.remove()
+    const phrases = markers.map(note => note.anchor?.type === "text"
+      ? targetFor(note.anchor).ranges?.flatMap(range => [...range.getClientRects()]).filter(rect => rect.width && rect.height) : null)
+    const occupied = phrases.flat().filter(Boolean)
     for (const [index, note] of markers.entries()) {
       if (!note.anchor || note.anchor.type === "area") continue
       const { element, state, ranges } = targetFor(note.anchor)
       if (!element) continue
-      const rect = ranges?.[0]?.getClientRects()[0] || element.getBoundingClientRect()
       const pin = document.createElement("span"); pin.className = "pin"; pin.textContent = String(note.number ?? index + 1)
+      if (ranges?.length) {
+        pin.classList.add("footnote"); pin.dataset.index = index; root.append(pin)
+        const size = pin.getBoundingClientRect()
+        const position = footnotePosition(phrases[index], size.width, size.height, occupied)
+        if (!position) { pin.remove(); continue }
+        pin.style.left = `${position.left}px`; pin.style.top = `${position.top}px`
+        occupied.push(position)
+        continue
+      }
+      const rect = element.getBoundingClientRect()
       let x = rect.left - 10, y = rect.top - 10
       if (note.anchor.type === "text") {
         if (rect.right < 0 || rect.bottom < 0 || rect.left >= innerWidth || rect.top >= innerHeight) continue
@@ -448,6 +495,6 @@
     try { chrome.runtime.onMessage.removeListener(onMessage) } catch { /* previous extension context may already be invalidated */ }
     delete globalThis.__opencodeAnnotate
   }
-  globalThis.__opencodeAnnotate = { dispose, version: 12 }
+  globalThis.__opencodeAnnotate = { dispose, version: 13 }
   send(null, null, true, true)
 })();
