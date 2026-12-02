@@ -10,6 +10,16 @@ jobs:
     uses: ./.github/workflows/native.yml
   safari:
     uses: ./.github/workflows/safari.yml
+  browser:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm run test:browser
   check:
     needs: [native, safari]
     runs-on: ubuntu-22.04
