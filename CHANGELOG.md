@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- In Paseo, choose **Cover** in Open Annotate’s settings to open the reviewer in
+  the conversation pane. The right-hand **Split** remains the default.
+
 ## 0.23.0 — Paseo plugin and data paths
 
 - Configuration lives in `~/.config/open-annotate/` (`tui.toml`) and data in

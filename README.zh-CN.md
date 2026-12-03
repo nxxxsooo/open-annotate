@@ -76,7 +76,9 @@ paseo plugin install npm:@nxxxsooo/open-annotate:paseo
 paseo plugin install /absolute/path/to/open-annotate/paseo
 ```
 
-在 Paseo agent 的输入框中运行 `/annotate` 审阅最近一条已完成的回复，或用 `/annotate <file>` 审阅本地文档。相对路径以 agent 的工作目录为准。也可以在 Command Center 中选择 **Annotate latest reply**。桌面端在 agent 右侧分屏打开审阅器，手机端使用 Paseo 的默认终端视图。
+在 Paseo agent 的输入框中运行 `/annotate` 审阅最近一条已完成的回复，或用 `/annotate <file>` 审阅本地文档。相对路径以 agent 的工作目录为准。也可以在 Command Center 中选择 **Annotate latest reply**。手机端使用 Paseo 的默认终端视图。
+
+桌面端可在 **Settings → Plugins → Open Annotate → Reviewer placement** 设置下一次审阅的打开位置：**Split**（默认）在对话右侧分屏打开，**Cover** 在对话所在的窗格内打开。
 
 按 `q` 将批注发回原 agent，并回到它的输入框。按 `Ctrl+C` 则将批注留作未发送草稿，附在输入框已有内容之后。
 

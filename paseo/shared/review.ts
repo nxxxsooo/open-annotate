@@ -1,5 +1,6 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
+import { reviewPlacement } from "./settings.ts";
 
 const agent = z.object({ agentId: z.string().min(1) });
 const count = z.number().int().positive();
@@ -37,7 +38,7 @@ export type ReviewTheme = z.infer<typeof theme>;
 export const startReview = defineRpc({
   name: "review.start",
   input: agent.extend({ workspaceId: z.string().min(1), path: z.string().min(1).optional(), theme: theme.optional() }),
-  output: z.discriminatedUnion("status", [open, draft]),
+  output: z.discriminatedUnion("status", [open.extend({ placement: reviewPlacement }), draft]),
 });
 
 export const releaseReview = defineRpc({

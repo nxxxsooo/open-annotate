@@ -4,6 +4,7 @@ import type {
 import { useToast, type ToastApi } from "@getpaseo/plugin/client/ui";
 import { useEffect } from "react";
 import { closeReviewer, showReviewer, stageFeedback } from "./client/review-layout.ts";
+import { ReviewSettings } from "./client/review-settings.tsx";
 import { releaseReview, reviewStatus, startReview, type ReviewState, type ReviewTheme } from "./shared/review.ts";
 
 let theme: ReviewTheme | undefined;
@@ -69,7 +70,7 @@ export default function contribute(client: PluginClientContext) {
       }
       if (!active) return;
       if (review.status !== "open") throw new Error("Another client has a review draft waiting.");
-      const { terminalId } = review;
+      const { terminalId, placement } = review;
       let location: PluginTabLocation | undefined;
       let disposed = false;
       const controller = new AbortController();
@@ -83,7 +84,7 @@ export default function contribute(client: PluginClientContext) {
           if (location && layout.get().tabs.some(({ id }) => id === location?.tabId)) {
             layout.focus(location.tabId);
           } else {
-            location = showReviewer(layout, agentId, terminalId);
+            location = showReviewer(layout, agentId, terminalId, placement);
           }
         },
       };
@@ -96,7 +97,7 @@ export default function contribute(client: PluginClientContext) {
           opening.add(agentId);
           void (async () => {
             try {
-              closeReviewer(layout, terminalId, location);
+              closeReviewer(layout, agentId, terminalId, placement, location);
             } finally {
               if (state.status === "draft") await recover(agentId, state);
               else await getComposer(agentId).focus();
@@ -127,6 +128,7 @@ export default function contribute(client: PluginClientContext) {
 
   const icon = "Highlighter";
   const removeCapture = client.addComposerItem({ id: "annotate-theme", Component: CaptureTheme });
+  const removeSettings = client.addSettingsScreen({ id: "review", title: "Review", icon, Component: ReviewSettings });
   const removeSlash = client.addSlashCommand({
     name: "annotate", description: "Annotate the latest reply or a local document",
     argumentHint: "[file]", context: "agent",
@@ -141,6 +143,7 @@ export default function contribute(client: PluginClientContext) {
     for (const watch of watching.values()) watch.stop();
     await removeCommand();
     await removeSlash();
+    await removeSettings();
     await removeCapture();
   };
 }

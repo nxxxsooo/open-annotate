@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts test/contracts/*.test.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.19.0",
