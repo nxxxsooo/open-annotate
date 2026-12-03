@@ -1,5 +1,15 @@
 # Releasing
 
+## 0.22.2 — Comment box without key hints — 2026-12-03
+
+| Surface | Verified state |
+|---|---|
+| Source | [Release PR #21](https://github.com/nxxxsooo/open-annotate/pull/21) merged as `ee56b6c6f94207ea12be106cfad7f3274f781505`, tagged `v0.22.2`. The TUI comment box shows no key hints; its shortcuts and browser protocol 11 are unchanged. |
+| Checks | The native build, Rust checks, 133 Node tests, package dry-run, 61 isolated browser scenarios, and 23 isolated OpenCode smoke scenarios passed locally. [Release PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/47017290400) and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/47018072932) passed. |
+| Publish | [Publish run 47019113618](https://github.com/nxxxsooo/open-annotate/actions/runs/47019113618) passed on attempt 2 after the first attempt's macOS arm64 job timed out before a runner started it. npm exchanged the GitHub ID token (HTTP 201) and signed provenance at [transparency log index 4224639114](https://search.sigstore.dev/?logIndex=4224639114). [GitHub Release v0.22.2](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.22.2). |
+| Registry | `@nxxxsooo/open-annotate@latest` resolved to `0.22.2` with the tagged `gitHead`. The downloaded archive matched npm's SHA-512 and SHA-1, and all 75 files and executable bits matched the package built from tagged source and the five publish artifacts. All 23 isolated smoke scenarios passed with the published plugin and reviewer. |
+| Maintainer install | The linked checkout fast-forwarded to the tag before this receipt. `opencode plugin list` resolves the checkout. Its rebuilt darwin-arm64 reviewer reports `0.22.2` and contains neither `enter saves` nor `esc cancels`. |
+
 ## 0.22.1 — First full npm release as Open Annotate — 2026-12-02
 
 | Surface | Verified state |
