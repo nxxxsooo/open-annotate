@@ -8,7 +8,7 @@ Review AI replies, local documents, and webpages, then send numbered feedback ba
 [![CI](https://github.com/nxxxsooo/open-annotate/actions/workflows/ci.yml/badge.svg)](https://github.com/nxxxsooo/open-annotate/actions/workflows/ci.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Website](https://mjshao.fun/open-annotate/) · [Install](#install) · [Workflows](#workflows) · [Herdr](#herdr) · [AGY](#antigravity-agy-support) · [Browser review](#browser-review-optional) · [Configuration](#configuration)
+[Website](https://mjshao.fun/open-annotate/) · [Install](#install) · [Workflows](#workflows) · [Herdr](#herdr) · [AGY](#antigravity-agy-support) · [Paseo](#paseo) · [Browser review](#browser-review-optional) · [Configuration](#configuration)
 
 This unofficial OpenCode plugin bundles a native Rust [terminal reviewer](tui/README.md) from `tui/`, so no separate reviewer install is needed. It works for OpenCode users, Antigravity CLI (AGY) users, Herdr and Herdr.app panes, and optional Chrome or Safari webpage reviews. Published on npm as `@nxxxsooo/open-annotate`.
 
@@ -17,6 +17,7 @@ This unofficial OpenCode plugin bundles a native Rust [terminal reviewer](tui/RE
 | OpenCode (bundled TUI) | AI replies, Markdown, text and config files | `/annotate`, `/annotate-file`, `/annotate-pick`, `/annotate-selection` | [OpenCode install](#opencode) |
 | Antigravity CLI (AGY) | AGY replies, Markdown, webpages | `/annotate` (hook or `annotate` skill), `agy-annotate` | [AGY install](#antigravity-cli-agy) |
 | Herdr / Herdr.app | Agent replies, files, pane terminal output | `prefix+a` (`annotate.review`), `annotate-tui herdr`, Herdr.app peek or pane | [Herdr](#herdr) |
+| Paseo | Agent replies, local documents | `/annotate`, `/annotate <file>`, Command Center | [Paseo](#paseo) |
 | Chrome (optional) | Webpages, local HTML (direct delivery) | `/annotate <url-or-html>`, `agy-annotate web`, `Alt+Shift+A` | [Browser install](#local-browser-enabled-installation) |
 | Safari (optional) | Webpages, local HTML (copy to clipboard only) | `/annotate <url-or-html>` (`"browser": "Safari"`), `Option+Shift+A` | [Safari](#safari-copy-only) |
 
@@ -45,7 +46,7 @@ OpenCode loads server option sync and TUI commands from one entry in global `ope
 }
 ```
 
-`@latest` selects the current npm release when installing or updating. Publishing a release does not automatically replace an installed copy. If you only use OpenCode, jump to [First review in 3 steps](#first-review-in-3-steps); AGY, Herdr, and browser setup below are optional.
+`@latest` selects the current npm release when installing or updating. Publishing a release does not automatically replace an installed copy. If you only use OpenCode, jump to [First review in 3 steps](#first-review-in-3-steps); AGY, Herdr, Paseo, and browser setup below are optional.
 
 ### Antigravity CLI (AGY)
 
@@ -59,6 +60,18 @@ AGY does not require OpenCode. Install the package globally (`npm install -g @nx
 
 - **Herdr.app (`herdr-core`)**: uses `hc` and `herdr-app` directly and needs no Herdr TUI plugin manifest. For AGY inside Herdr.app, complete steps 1 and 2 under [Antigravity CLI (AGY)](#antigravity-cli-agy), then see [Herdr.app](#herdrapp) and [Antigravity (AGY) support](#antigravity-agy-support).
 - **Herdr TUI on macOS** (tested with Herdr 0.9.5): save `herdr-plugin.toml` in a plugin directory using paths from one installation, run `herdr plugin link /absolute/path/to/plugin-directory`, and bind `prefix+a` to `annotate.review` in Herdr's `config.toml`. See [manifest and keybinding setup](tui/README.md#herdr).
+
+### Paseo
+
+Requires Paseo 0.18.2+ with plugins enabled on a macOS or Linux daemon. Build the reviewer with `npm run build:tui` in the checkout or put `annotate-tui` on the daemon’s `PATH`. Install the plugin from the local checkout:
+
+```sh
+paseo plugin install /absolute/path/to/open-annotate/paseo
+```
+
+In a Paseo agent’s composer, run `/annotate` for the latest completed reply or `/annotate <file>` for a local document. Relative paths are resolved from the agent’s working directory. You can also choose **Annotate latest reply** in the Command Center. The **Annotate** panel shows the review status and can refocus the reviewer terminal.
+
+Press `q` to send notes back to the same agent. Press `Ctrl+C` to keep notes for **Send** or **Discard** in the **Annotate** panel.
 
 ### Local browser-enabled installation
 

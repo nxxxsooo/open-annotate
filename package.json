@@ -17,7 +17,7 @@
     "install:safari": "node scripts/install-safari.mjs",
     "build:tui": "node scripts/build-tui.mjs",
     "check:tui": "cargo fmt --manifest-path tui/Cargo.toml --all --check && cargo clippy --manifest-path tui/Cargo.toml --workspace --all-targets --locked -- -D warnings && cargo test --manifest-path tui/Cargo.toml --workspace --locked",
-    "test": "node --test *.test.mjs bridge/*.test.mjs agy/*.test.mjs scripts/*.test.mjs",
+    "test": "node --test *.test.mjs bridge/*.test.mjs agy/*.test.mjs scripts/*.test.mjs paseo/test/*.test.ts",
     "test:browser": "node tests/browser.mjs",
     "install:bridge": "node scripts/install-bridge.mjs",
     "test:smoke": "python3 smoke.py",
