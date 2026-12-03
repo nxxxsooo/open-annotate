@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.2 — Comment box without key hints
+
+- The TUI comment box shows no key hints. Enter still saves, Ctrl+S saves and
+  sends, Esc cancels, and Shift+Enter, Alt+Enter, or Ctrl+J adds a new line.
+
 ## 0.22.1 — First Open Annotate release on npm
 
 - `v0.22.0` was tagged but never reached npm. `0.22.1` is the first full

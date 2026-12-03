@@ -220,8 +220,6 @@ pub(crate) struct App {
     /// token. Feedback quotes rejoin them and carry no line labels.
     terminal_breaks: Option<Vec<usize>>,
     compose: Compose,
-    /// Whether the terminal reports Shift+Enter distinctly (kitty keyboard protocol).
-    pub(super) shift_enter: bool,
     pub(crate) keys: Keymap,
     /// `[ui]` from the config: the centered viewport and the document width.
     pub(crate) ui: UiConfig,
@@ -299,7 +297,6 @@ impl App {
             message_session: None,
             terminal_breaks: None,
             compose: Compose::default(),
-            shift_enter: false,
             keys: Keymap::default(),
             ui: UiConfig::default(),
             toolbar_images: None,

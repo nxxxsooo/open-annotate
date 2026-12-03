@@ -197,9 +197,13 @@ def open_review(label, command="/annotate", filename="last-reply.md"):
             assert not cells[-EXPECTED_MARGIN:].strip(), f"Right margin: {row!r}"
 
 
-def annotate(note, label):
+def open_compose(label):
     keys("c")
-    wait("comment", f"{label}-compose")
+    wait("╭────", label)
+
+
+def annotate(note, label):
+    open_compose(f"{label}-compose")
     literal(note)
     keys("Enter")
     wait(note, label)
@@ -477,8 +481,7 @@ export default {{
     if SEND_KEY:
         # Ctrl+S mid-comment saves it and sends without OpenCode's confirmation.
         open_review("send-key-open")
-        keys("c")
-        wait("ctrl+s sends", "send-key-compose")
+        open_compose("send-key-compose")
         literal("SMOKE one-key feedback")
         keys("C-s")
         output = wait("Sent 1 annotation", "send-key-sent")

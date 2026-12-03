@@ -51,21 +51,6 @@ fn priority(kind: Kind) -> u8 {
     }
 }
 
-/// Only add complete hint items. Drop the padding before dropping a key.
-fn compose_hint(width: u16, items: &[&str]) -> String {
-    let width = usize::from(width);
-    let mut title = String::new();
-    for item in items.iter().filter(|item| !item.is_empty()) {
-        let separator = if title.is_empty() { "" } else { " · " };
-        if title.width() + separator.width() + item.width() > width {
-            break;
-        }
-        title.push_str(separator);
-        title.push_str(item);
-    }
-    if !title.is_empty() && title.width() + 2 <= width { format!(" {title} ") } else { title }
-}
-
 impl App {
     pub(crate) fn draw(&mut self, frame: &mut Frame) {
         let area = self.viewport(frame.area());
@@ -114,8 +99,7 @@ impl App {
         }
         self.draw_footer(frame, footer);
         match &self.mode {
-            Mode::Compose => self.draw_compose(frame, "comment"),
-            Mode::Edit(_) => self.draw_compose(frame, "edit"),
+            Mode::Compose | Mode::Edit(_) => self.draw_compose(frame),
             Mode::Browse if self.pending.is_some() => self.draw_toolbar(frame),
             Mode::Pick => self.draw_pick(frame),
             Mode::FileSearch => self.draw_file_search(frame),
@@ -394,7 +378,7 @@ impl App {
         Rect { y: rect.y.clamp(area.y, area.bottom().saturating_sub(height)), ..rect }.intersection(area)
     }
 
-    fn draw_compose(&mut self, frame: &mut Frame, label: &str) {
+    fn draw_compose(&mut self, frame: &mut Frame) {
         let area = frame.area();
         if area.height < 3 {
             return;
@@ -409,17 +393,10 @@ impl App {
         let (lines, cursor_row, cursor_col) = self.compose.wrapped(usize::from(text_width));
         let content_rows = lines.len().min(usize::from((area.height - 2).min(8)));
         let rect = self.compose_rect(area, content_rows as u16 + 2);
-        let send = self.keys.chord_hint(Action::Send);
-        let send = if send.is_empty() { String::new() } else { format!("{send} sends") };
-        let newline = if self.shift_enter { "shift+enter new line" } else { "alt+enter new line" };
-        let border_width = rect.width.saturating_sub(2);
-        let title = |items: &[&str]| Span::styled(compose_hint(border_width, items), Style::new().dim());
         let boxed = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(Style::new().fg(palette().comment))
-            .padding(Padding::left(padding))
-            .title(title(&[label, "enter saves", &send]))
-            .title_bottom(title(&["esc cancels", newline, "ctrl+j"]));
+            .padding(Padding::left(padding));
         let inner = boxed.inner(rect);
         self.geometry.compose = inner;
         frame.render_widget(Clear, rect);
