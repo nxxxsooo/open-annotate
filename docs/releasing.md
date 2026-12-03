@@ -1,5 +1,28 @@
 # Releasing
 
+## 0.24.0 — Cover the chat while reviewing in Paseo — 2026-12-03
+
+Mingjian tried Cover in the live Paseo 0.19.0 desktop app with Dracula on
+2026-12-03 and approved shipping. Cover opens the reviewer in the conversation
+pane; the right-hand Split remains the default. The setting applies to the
+next review.
+
+| Surface | Verified state |
+|---|---|
+| Source | [Cover PR #26](https://github.com/nxxxsooo/open-annotate/pull/26) merged as `51d84f120ee95eb2d33330ec0da11f757da25fbf`. [Release PR #29](https://github.com/nxxxsooo/open-annotate/pull/29) merged as `dec72635ce811ec7c3c880bf5ac7b213043da945`, tagged `v0.24.0`. Browser protocol remains 11. |
+| Checks | Native build, formatting and Clippy, 409 Rust tests, 154 root Node tests, Paseo typecheck and 23 plugin tests, package dry-run, and 23 isolated OpenCode smoke scenarios passed locally. CI passed for the [Cover PR](https://github.com/nxxxsooo/open-annotate/actions/runs/47095389386), [Cover merge](https://github.com/nxxxsooo/open-annotate/actions/runs/47096248341), [release PR](https://github.com/nxxxsooo/open-annotate/actions/runs/47097448588), and [tagged main commit](https://github.com/nxxxsooo/open-annotate/actions/runs/47098446223). |
+| Publish | [Trusted publish run 47099565520](https://github.com/nxxxsooo/open-annotate/actions/runs/47099565520) passed on its first attempt. npm exchanged the GitHub ID token (HTTP 201) and recorded signed provenance at [transparency log index 4228620321](https://search.sigstore.dev/?logIndex=4228620321). [GitHub Release v0.24.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.24.0) includes install and update commands. |
+| Registry | npm `latest` is `0.24.0` with the tagged `gitHead`. The 90-file tarball matched npm’s SHA-512 and SHA-1. It contains all five native executables and 15 Paseo files, including the settings screen. |
+| Paseo registry install | A fresh, isolated Paseo 0.19.0 daemon loaded the npm plugin as `running`. The package resolver selected the bundled darwin-arm64 reviewer (`0.24.0`), and the settings RPC returned the default `split`. The daemon was stopped and its home removed. |
+| Maintainer install | OpenCode resolves the local checkout at the tag; its rebuilt reviewer reports `0.24.0`. The Paseo desktop app was launched in the background, and the plugin was switched from the development worktree to the main checkout. The daemon reported `running` and `Plugin ready`. The prior placement read `split`; it was restored and verified by RPC. |
+
+Phone placement was covered by layout unit tests; a live phone and its
+terminal focus were not tested. Fresh-install defaults and settings writes
+were tested against isolated daemons. The maintainer daemon was used to
+verify placement preservation during reinstall. The isolated OpenCode
+smoke scenarios used the release checkout and did not resume a live model
+turn. The installed Safari UI and the daily Chrome profile were not exercised.
+
 ## 0.23.0 — Paseo plugin and data paths — 2026-12-03
 
 On 2026-12-03, Mingjian tried the first design in Paseo 0.18.2. The
