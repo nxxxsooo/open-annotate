@@ -55,7 +55,7 @@ test("reviewer launch passes only the reviewer binary and the snapshot path", ()
   });
 });
 
-test("reviewer resolution checks manifest IDs, prefers the checkout, and falls back to PATH", async () => {
+test("reviewer resolution checks manifest IDs, prefers the checkout, then the installed package, then PATH", async () => {
   const plugins = {
     unrelated: { path: "/other/paseo" },
     broken: { path: "/broken/paseo" },
@@ -70,6 +70,8 @@ test("reviewer resolution checks manifest IDs, prefers the checkout, and falls b
     executable: async (file: string) => ["/other/tui/bin/linux-arm64/annotate-tui", bundled, fromPath].includes(file),
   };
   assert.equal(await resolveReviewer(plugins, options), bundled);
+  const installed = "/checkout/paseo/node_modules/@nxxxsooo/open-annotate/tui/bin/linux-arm64/annotate-tui";
+  assert.equal(await resolveReviewer(plugins, { ...options, executable: async (file) => [installed, fromPath].includes(file) }), installed);
   assert.equal(await resolveReviewer(plugins, { ...options, executable: async (file) => file === fromPath }), fromPath);
   await assert.rejects(resolveReviewer(plugins, { ...options, executable: async () => false }), /npm run build:tui.*PATH/);
   await assert.rejects(resolveReviewer(plugins, { ...options, platform: "win32" }), /macOS or Linux/);

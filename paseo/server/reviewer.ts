@@ -53,8 +53,10 @@ export async function resolveReviewer(
       .then((text) => JSON.parse(text))
       .catch(() => null);
     if (!manifest || typeof manifest !== "object" || !("id" in manifest) || manifest.id !== "open-annotate") continue;
-    const binary = resolve(plugin.path, "..", "tui", "bin", `${platform}-${arch}`, "annotate-tui");
-    if (await executable(binary)) return binary;
+    for (const root of [resolve(plugin.path, ".."), resolve(plugin.path, "node_modules", "@nxxxsooo", "open-annotate")]) {
+      const binary = resolve(root, "tui", "bin", `${platform}-${arch}`, "annotate-tui");
+      if (await executable(binary)) return binary;
+    }
   }
   for (const directory of path.split(delimiter)) {
     if (!directory) continue;
