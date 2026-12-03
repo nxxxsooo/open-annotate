@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.23.0 — Paseo plugin and data paths
 
 - Configuration lives in `~/.config/open-annotate/` (`tui.toml`) and data in
   `~/.local/share/open-annotate/` (TUI drafts, AGY inbox and log, session targets,
