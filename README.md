@@ -75,7 +75,9 @@ Update an npm installation with `paseo plugin update open-annotate`. For local d
 paseo plugin install /absolute/path/to/open-annotate/paseo
 ```
 
-In a Paseo agent’s composer, run `/annotate` for the latest completed reply or `/annotate <file>` for a local document. Relative paths are resolved from the agent’s working directory. You can also choose **Annotate latest reply** in the Command Center. On desktop, the reviewer opens in a split to the right of the agent. On a phone, it uses Paseo’s default terminal view.
+In a Paseo agent’s composer, run `/annotate` for the latest completed reply or `/annotate <file>` for a local document. Relative paths are resolved from the agent’s working directory. You can also choose **Annotate latest reply** in the Command Center. On a phone, the reviewer uses Paseo’s default terminal view.
+
+On desktop, **Settings → Plugins → Open Annotate → Reviewer placement** sets how the next review opens: **Split** (default) opens to the right of the conversation; **Cover** opens in the conversation pane.
 
 Press `q` to send notes to the same agent and return to its composer. Press `Ctrl+C` to return with the notes in the composer as an unsent draft, after any text already there.
 
