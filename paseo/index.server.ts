@@ -1,16 +1,25 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { createReviews } from "./server/reviews.ts";
 import { terminalReviewEnvironment, type TerminalLaunches } from "./server/terminal-hook.ts";
-import { discardReview, reviewStatus, sendReview, startReview } from "./shared/review.ts";
+import { releaseReview, reviewStatus, startReview } from "./shared/review.ts";
 
 export default function contribute(server: PluginServerContext) {
   const pendingTerminals: TerminalLaunches = new Map();
-  const reviews = createReviews({ pendingTerminals });
+  const reviews = createReviews({
+    pendingTerminals,
+    async notifyFailure(agentId, { terminalId, message, directory }) {
+      await server.notifications.send({
+        title: "Open Annotate review failed",
+        body: `${message}\nReview kept in ${directory}`,
+        key: `review-failed:${terminalId}`,
+        open: { type: "agent", agentId },
+      });
+    },
+  });
   const removeTerminalHook = server.addHook("terminal.create.before", async ({ request }) =>
     terminalReviewEnvironment(pendingTerminals, request));
   server.handle(startReview, (input, { paseo }) => reviews.start(input, paseo));
-  server.handle(sendReview, ({ agentId }, { paseo }) => reviews.send(agentId, paseo));
-  server.handle(discardReview, ({ agentId }) => reviews.discard(agentId));
+  server.handle(releaseReview, ({ agentId, terminalId }) => reviews.release(agentId, terminalId));
   server.handle(reviewStatus, ({ agentId }, { signal, push }) => {
     if (signal.aborted) return;
     const stop = reviews.subscribe(agentId, (state) => {

@@ -64,7 +64,7 @@ AGY 不需要 OpenCode。先全局安装包（`npm install -g @nxxxsooo/open-ann
 
 ### Paseo
 
-需要在 macOS 或 Linux 上运行 Paseo 0.18.2 或更新版本，并在守护进程上启用插件。从 npm 安装，包内已包含审阅器：
+需要在 macOS 或 Linux 上运行 Paseo 0.19.0 或更新版本，并在守护进程上启用插件。从 npm 安装，包内已包含审阅器：
 
 ```sh
 paseo plugin install npm:@nxxxsooo/open-annotate:paseo
@@ -76,9 +76,11 @@ paseo plugin install npm:@nxxxsooo/open-annotate:paseo
 paseo plugin install /absolute/path/to/open-annotate/paseo
 ```
 
-在 Paseo agent 的输入框中运行 `/annotate` 审阅最近一条已完成的回复，或用 `/annotate <file>` 审阅本地文档。相对路径以 agent 的工作目录为准。也可以在 Command Center 中选择 **Annotate latest reply**。**Annotate** 面板会显示审阅状态，也可以从这里切回审阅器终端。
+在 Paseo agent 的输入框中运行 `/annotate` 审阅最近一条已完成的回复，或用 `/annotate <file>` 审阅本地文档。相对路径以 agent 的工作目录为准。也可以在 Command Center 中选择 **Annotate latest reply**。桌面端在 agent 右侧分屏打开审阅器，手机端使用 Paseo 的默认终端视图。
 
-按 `q` 将批注发回原 agent。按 `Ctrl+C` 保留批注，之后可在 **Annotate** 面板中选择 **Send** 或 **Discard**。
+按 `q` 将批注发回原 agent，并回到它的输入框。按 `Ctrl+C` 则将批注留作未发送草稿，附在输入框已有内容之后。
+
+如果中文或其他中日韩文字在终端里出现字间空隙，请在 **Settings → Appearance → Fonts → Code font** 中选择带双宽中日韩字形的等宽字体，例如 `Maple Mono NF CN` 或 Sarasa Mono（更纱黑体）。此设置也会更改代码、差异视图和所有终端的字体。
 
 <a id="local-browser-enabled-installation"></a>
 

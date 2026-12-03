@@ -63,7 +63,7 @@ AGY does not require OpenCode. Install the package globally (`npm install -g @nx
 
 ### Paseo
 
-Requires Paseo 0.18.2+ with plugins enabled on a macOS or Linux daemon. Install from npm; the package includes the reviewer:
+Requires Paseo 0.19.0+ with plugins enabled on a macOS or Linux daemon. Install from npm; the package includes the reviewer:
 
 ```sh
 paseo plugin install npm:@nxxxsooo/open-annotate:paseo
@@ -75,9 +75,11 @@ Update an npm installation with `paseo plugin update open-annotate`. For local d
 paseo plugin install /absolute/path/to/open-annotate/paseo
 ```
 
-In a Paseo agent’s composer, run `/annotate` for the latest completed reply or `/annotate <file>` for a local document. Relative paths are resolved from the agent’s working directory. You can also choose **Annotate latest reply** in the Command Center. The **Annotate** panel shows the review status and can refocus the reviewer terminal.
+In a Paseo agent’s composer, run `/annotate` for the latest completed reply or `/annotate <file>` for a local document. Relative paths are resolved from the agent’s working directory. You can also choose **Annotate latest reply** in the Command Center. On desktop, the reviewer opens in a split to the right of the agent. On a phone, it uses Paseo’s default terminal view.
 
-Press `q` to send notes back to the same agent. Press `Ctrl+C` to keep notes for **Send** or **Discard** in the **Annotate** panel.
+Press `q` to send notes to the same agent and return to its composer. Press `Ctrl+C` to return with the notes in the composer as an unsent draft, after any text already there.
+
+If Chinese or other CJK text has gaps between characters, set **Settings → Appearance → Fonts → Code font** to a monospace font with double-width CJK glyphs, such as `Maple Mono NF CN` or Sarasa Mono. This setting also changes the font for code, diffs, and every terminal.
 
 ### Local browser-enabled installation
 
