@@ -1,7 +1,16 @@
 {
   "id": "open-annotate",
   "name": "Open Annotate",
+  "description": "Annotate an agent's latest reply or a local document in a terminal reviewer and send the notes back to the agent.",
+  "icon": "assets/icon.png",
+  "media": ["assets/split-review.png"],
+  "translations": {
+    "zh-CN": {
+      "description": "在终端审阅器里批注智能体的最新回复或本地文档，并把批注发回给该智能体。"
+    }
+  },
   "requirements": {
     "paseo": ">=0.19.0"
-  }
+  },
+  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
 }
