@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The Paseo plugin carries its registry listing: a description, icon,
+  screenshot, and English and Simplified Chinese overviews. A Git or registry
+  installation fetches the reviewer from the `@nxxxsooo/open-annotate` npm
+  version pinned in `paseo/package-lock.json`.
+
 ## 0.24.0 — Cover the chat while reviewing in Paseo
 
 - In Paseo, choose **Cover** in Open Annotate’s settings to open the reviewer in

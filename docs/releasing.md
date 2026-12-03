@@ -667,6 +667,15 @@ provenance was first exercised by 0.6.0 on 2026-10-22.
     package supplies configuration sync and TUI commands. Verify the packed allowlist
     with `npm pack --dry-run` before publication.
 
+8. Update the Paseo registry listing for releases that change the Paseo plugin or
+   reviewer. In `paseo/`, pin `@nxxxsooo/open-annotate` in `dependencies` to the
+   published version and refresh the lock with
+   `npm install --package-lock-only --ignore-scripts`. Merge that change, then submit
+   `https://github.com/nxxxsooo/open-annotate/tree/<merged-commit>/paseo` as an update
+   through the [registry form](https://github.com/getpaseo/plugins/issues/new?template=submit-plugin.yml).
+   Git listings are never bumped automatically. The manifest's `build` runs
+   `npm ci --omit=dev --ignore-scripts`, which installs exactly that locked package.
+
 Never overwrite a published tag or version. If publication fails, diagnose the
 specific surface and retry only an idempotent step. Completion requires the source,
 Release, registry version and maintainer installation to agree.
