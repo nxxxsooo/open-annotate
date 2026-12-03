@@ -7,9 +7,10 @@ import {
   useTerminals,
 } from "@getpaseo/plugin/client";
 import { useMutation } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { discardReview, reviewStatus, sendReview, startReview, type ReviewState } from "../shared/review.ts";
+import { pendingReview, requestKey, subscribeToReviewRequests, takeReview } from "./review-requests.ts";
 
 type TerminalKey = TerminalRef["key"];
 const focusedTerminals = new Set<TerminalKey>();
@@ -29,7 +30,7 @@ function statusText(state: ReviewState) {
 }
 
 export function ReviewPanel(props: PluginAgentPanelProps) {
-  return <AgentReview key={JSON.stringify([props.host.id, props.params.agentId])} {...props} />;
+  return <AgentReview key={requestKey(props.host.id, props.params.agentId)} {...props} />;
 }
 
 function AgentReview({ workspaceId, params: { agentId }, host, theme, layout }: PluginAgentPanelProps) {
@@ -42,12 +43,29 @@ function AgentReview({ workspaceId, params: { agentId }, host, theme, layout }: 
   const send = useRpc(sendReview);
   const discard = useRpc(discardReview);
   const mutation = useMutation({
-    async mutationFn(action: "start" | "send" | "discard") {
-      if (action === "start") await start({ agentId, workspaceId });
-      if (action === "send") await send({ agentId });
-      if (action === "discard") await discard({ agentId });
+    async mutationFn(action: { start: string | undefined } | "send" | "discard") {
+      if (typeof action === "object") {
+        const path = action.start;
+        await start({ agentId, workspaceId, theme: { colors }, ...(path ? { path } : {}) });
+      } else if (action === "send") {
+        await send({ agentId });
+      } else {
+        await discard({ agentId });
+      }
     },
   });
+  const key = requestKey(host.id, agentId);
+  const getRequest = useCallback(() => pendingReview(key), [key]);
+  const request = useSyncExternalStore(subscribeToReviewRequests, getRequest);
+  const { isPending, mutate } = mutation;
+  const connected = subscription.status === "live";
+
+  useEffect(() => {
+    if (connected && !isPending && request && takeReview(key, request)) {
+      mutate({ start: request.path });
+    }
+  }, [connected, isPending, key, mutate, request]);
+
   const terminalId = state?.status === "open" ? state.terminalId : undefined;
   const [terminal] = useTerminals({
     hosts: [host.id],
@@ -91,10 +109,10 @@ function AgentReview({ workspaceId, params: { agentId }, host, theme, layout }: 
     );
   }
 
-  const connected = subscription.status === "live";
   const connectionError = subscription.status === "error" ? subscription.error.message
     : subscription.status === "closed" ? "The review status stream closed." : undefined;
-  const error = connectionError ?? (state?.status === "failed" ? undefined : mutation.error?.message)
+  const mutationError = mutation.error?.message;
+  const error = connectionError ?? (state?.status === "failed" && state.message === mutationError ? undefined : mutationError)
     ?? (state?.status === "open" ? focusError : undefined);
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.surface0 }} contentContainerStyle={{ padding: layout.compact ? 12 : 20, gap: 12 }}>
@@ -110,7 +128,7 @@ function AgentReview({ workspaceId, params: { agentId }, host, theme, layout }: 
         {state?.status === "unsent" && button(`Send ${state.count} ${state.count === 1 ? "note" : "notes"}`, () => mutation.mutate("send"), !connected || mutation.isPending)}
         {state?.status === "unsent" && button("Discard", () => mutation.mutate("discard"), !connected || mutation.isPending)}
         {(state?.status === "idle" || state?.status === "sent" || state?.status === "failed") &&
-          button("Annotate latest reply", () => mutation.mutate("start"), !connected || mutation.isPending)}
+          button("Annotate latest reply", () => mutate({ start: undefined }), !connected || isPending)}
       </View>
     </ScrollView>
   );

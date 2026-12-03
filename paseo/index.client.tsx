@@ -1,15 +1,19 @@
 import type { PluginAgentCommandContext, PluginClientContext } from "@getpaseo/plugin/client";
 import { clearFocusedTerminals, ReviewPanel } from "./client/review-panel.tsx";
-import { startReview } from "./shared/review.ts";
+import { clearReviewRequests, enqueueReview, requestKey, takeReview } from "./client/review-requests.ts";
 
 const icon = "Highlighter";
 const panelId = "review";
 
-async function openReview({ agent, workspace, rpc, openPanel }: PluginAgentCommandContext, path?: string) {
+function openReview({ agent, openPanel }: PluginAgentCommandContext, path?: string) {
+  const key = requestKey(agent.hostId, agent.id);
+  const request = { path };
+  enqueueReview(key, request);
   try {
-    await rpc(startReview, { agentId: agent.id, workspaceId: workspace.id, ...(path ? { path } : {}) });
-  } finally {
     openPanel(panelId);
+  } catch (error) {
+    takeReview(key, request);
+    throw error;
   }
 }
 
@@ -34,5 +38,6 @@ export default function contribute(client: PluginClientContext) {
     removeSlash();
     removePanel();
     clearFocusedTerminals();
+    clearReviewRequests();
   };
 }

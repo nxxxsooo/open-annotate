@@ -8,7 +8,10 @@ import type { RpcInput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { ReviewState, startReview } from "../shared/review.ts";
 import { feedbackMessage, parseFeedback } from "./feedback.ts";
+import { createInputSource, holdAscii } from "./input-source.ts";
 import { resolveReviewer, reviewEnvironment, reviewLaunch } from "./reviewer.ts";
+import type { TerminalLaunches } from "./terminal-hook.ts";
+import { prepareReviewTheme } from "./theme.ts";
 import { latestReply } from "./timeline.ts";
 
 type PaseoApi = PluginHandlerContext["paseo"];
@@ -90,12 +93,20 @@ function sendIntent(file: string) {
   });
 }
 
-export function createReviews({ pollInterval = 500, tempRoot = tmpdir() } = {}) {
+export function createReviews({
+  pollInterval = 500,
+  tempRoot = tmpdir(),
+  pendingTerminals = new Map() as TerminalLaunches,
+  inputSource = createInputSource(),
+  configEnv = {},
+} = {}) {
   const reviews = new Map<string, Review>();
   const listeners = new Map<string, Set<Listener>>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const lifetime = new AbortController();
   const { signal } = lifetime;
+  const enterAscii = holdAscii(inputSource);
+  const inputRestorers = new Set<() => Promise<void>>();
 
   function ensureActive() {
     if (signal.aborted) throw new Error("Open Annotate was unloaded.");
@@ -126,8 +137,16 @@ export function createReviews({ pollInterval = 500, tempRoot = tmpdir() } = {}) 
   }
 
   async function open(input: StartInput, review: Review, paseo: ReviewPaseo) {
-    const { agentId, workspaceId, path } = input;
+    const { agentId, workspaceId, path, theme } = input;
     let directory: string | undefined;
+    let releaseInput: (() => Promise<void>) | undefined;
+    async function restoreInput() {
+      if (!releaseInput) return;
+      const release = releaseInput;
+      releaseInput = undefined;
+      await release();
+      inputRestorers.delete(release);
+    }
     try {
       const agent = paseo.agents.ref(agentId);
       const snapshot = (await agent.refresh())?.agent;
@@ -141,16 +160,25 @@ export function createReviews({ pollInterval = 500, tempRoot = tmpdir() } = {}) 
       // Keep the document's basename even if it is named data, send-intent, or feedback.md.
       const snapshotDir = join(reviewDir, "snapshot");
       const file = join(snapshotDir, source.name);
-      const env = reviewEnvironment(reviewDir);
-      await mkdir(env.PLANNOTATOR_DATA_DIR, { mode: 0o700 });
+      const reviewEnv = reviewEnvironment(reviewDir);
+      await mkdir(reviewEnv.PLANNOTATOR_DATA_DIR, { mode: 0o700 });
       await mkdir(snapshotDir, { mode: 0o700 });
       await writeFile(file, source.text, { mode: 0o600 });
       const { config } = await paseo.config.get();
       const binary = await resolveReviewer(config.plugins);
+      const env = await prepareReviewTheme(binary, reviewDir, { ...configEnv, ...reviewEnv }, theme, signal);
       ensureActive();
-      const terminal = await paseo.terminals.create({
-        ...reviewLaunch(binary, file, reviewDir), workspaceId, cwd: snapshot.cwd,
-      });
+      const inputLease = await enterAscii();
+      releaseInput = inputLease.release;
+      inputRestorers.add(releaseInput);
+      ensureActive();
+      pendingTerminals.set(file, { binary, env: { ...env, ...inputLease.env } });
+      let terminal: Awaited<ReturnType<ReviewPaseo["terminals"]["create"]>>;
+      try {
+        terminal = await paseo.terminals.create({ ...reviewLaunch(binary, file), workspaceId, cwd: snapshot.cwd });
+      } finally {
+        pendingTerminals.delete(file);
+      }
       ensureActive();
       update(agentId, review, { status: "open", terminalId: terminal.id, subject: source.subject?.path ?? "Latest reply" });
       schedule();
@@ -172,6 +200,8 @@ export function createReviews({ pollInterval = 500, tempRoot = tmpdir() } = {}) 
             schedule();
             return;
           }
+          await restoreInput();
+          if (signal.aborted) return;
           const { stdout } = await execute(binary, ["--export", file], {
             cwd: snapshotDir, env: { ...process.env, ...env }, signal,
             timeout: 15000, maxBuffer: 8 * 1024 * 1024,
@@ -189,17 +219,19 @@ export function createReviews({ pollInterval = 500, tempRoot = tmpdir() } = {}) 
             text: feedbackMessage(source.subject, feedback.markdown),
           };
           await writeFile(join(reviewDir, "feedback.md"), draft.text, { mode: 0o600 });
-          if ((await sendIntent(env.PLANNOTATOR_TUI_SEND_INTENT)).trim() === "send") {
+          if ((await sendIntent(reviewEnv.PLANNOTATOR_TUI_SEND_INTENT)).trim() === "send") {
             await deliver(agentId, review, draft, paseo);
           } else {
             review.draft = draft;
             update(agentId, review, { status: "unsent", count: draft.count, directory: reviewDir });
           }
         } catch (error) {
+          await restoreInput();
           fail(agentId, review, error, reviewDir);
         }
       }
     } catch (error) {
+      await restoreInput();
       fail(agentId, review, error, directory);
       throw error;
     }
@@ -263,13 +295,16 @@ export function createReviews({ pollInterval = 500, tempRoot = tmpdir() } = {}) 
         if (!group.size && listeners.get(agentId) === group) listeners.delete(agentId);
       };
     },
-    dispose() {
+    async dispose() {
       lifetime.abort();
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
       for (const group of listeners.values()) group.clear();
       listeners.clear();
       reviews.clear();
+      pendingTerminals.clear();
+      await Promise.all([...inputRestorers].map((restore) => restore()));
+      inputRestorers.clear();
     },
   };
 }

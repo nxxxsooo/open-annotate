@@ -47,16 +47,10 @@ test("reply and document feedback use the exported Markdown and document snapsho
     `Here are my annotations on the document "/work/with \\"quotes\\".md". Please apply the feedback to that file.\nThe annotations are based on a snapshot taken when the document was opened (SHA-256: abc). Re-read the file and check the quoted text before editing.\n\n${markdown}`);
 });
 
-test("reviewer launch passes each env assignment and path as a separate argument", () => {
-  assert.deepEqual(reviewLaunch("/my tools/annotate-tui", "/review dir/snapshot/a b.md", "/review dir"), {
-    command: "/usr/bin/env",
-    args: [
-      "PLANNOTATOR_DATA_DIR=/review dir/data",
-      "PLANNOTATOR_FEEDBACK_HISTORY=0",
-      "PLANNOTATOR_TUI_SEND_INTENT=/review dir/send-intent",
-      "/my tools/annotate-tui",
-      "/review dir/snapshot/a b.md",
-    ],
+test("reviewer launch passes only the reviewer binary and the snapshot path", () => {
+  assert.deepEqual(reviewLaunch("/my tools/annotate-tui", "/review dir/snapshot/a b.md"), {
+    command: "/my tools/annotate-tui",
+    args: ["/review dir/snapshot/a b.md"],
     name: "Annotate",
   });
 });

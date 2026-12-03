@@ -1,9 +1,13 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { createReviews } from "./server/reviews.ts";
+import { terminalReviewEnvironment, type TerminalLaunches } from "./server/terminal-hook.ts";
 import { discardReview, reviewStatus, sendReview, startReview } from "./shared/review.ts";
 
 export default function contribute(server: PluginServerContext) {
-  const reviews = createReviews();
+  const pendingTerminals: TerminalLaunches = new Map();
+  const reviews = createReviews({ pendingTerminals });
+  const removeTerminalHook = server.addHook("terminal.create.before", async ({ request }) =>
+    terminalReviewEnvironment(pendingTerminals, request));
   server.handle(startReview, (input, { paseo }) => reviews.start(input, paseo));
   server.handle(sendReview, ({ agentId }, { paseo }) => reviews.send(agentId, paseo));
   server.handle(discardReview, ({ agentId }) => reviews.discard(agentId));
@@ -16,5 +20,8 @@ export default function contribute(server: PluginServerContext) {
     });
     signal.addEventListener("abort", stop, { once: true });
   });
-  return reviews.dispose;
+  return async () => {
+    removeTerminalHook();
+    await reviews.dispose();
+  };
 }

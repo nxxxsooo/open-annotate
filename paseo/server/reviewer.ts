@@ -10,11 +10,10 @@ export function reviewEnvironment(directory: string) {
   };
 }
 
-export function reviewLaunch(binary: string, snapshot: string, directory: string) {
-  const assignments = Object.entries(reviewEnvironment(directory)).map(([key, value]) => `${key}=${value}`);
+export function reviewLaunch(binary: string, snapshot: string) {
   return {
-    command: "/usr/bin/env",
-    args: [...assignments, binary, snapshot],
+    command: binary,
+    args: [snapshot],
     name: "Annotate",
   };
 }

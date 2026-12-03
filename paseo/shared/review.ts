@@ -13,9 +13,25 @@ const state = z.discriminatedUnion("status", [
 
 export type ReviewState = z.infer<typeof state>;
 
+const color = z.string().min(1);
+const theme = z.object({ colors: z.object({
+  surface0: color,
+  surface1: color,
+  surface2: color,
+  border: color,
+  foreground: color,
+  foregroundMuted: color,
+  accent: color,
+  accentForeground: color,
+  statusSuccess: color,
+  statusWarning: color,
+  statusDanger: color,
+}) });
+export type ReviewTheme = z.infer<typeof theme>;
+
 export const startReview = defineRpc({
   name: "review.start",
-  input: agent.extend({ workspaceId: z.string().min(1), path: z.string().min(1).optional() }),
+  input: agent.extend({ workspaceId: z.string().min(1), path: z.string().min(1).optional(), theme }),
   output: z.object({ terminalId: z.string() }),
 });
 
