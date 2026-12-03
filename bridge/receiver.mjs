@@ -7,7 +7,7 @@ import { encode, decodeStream } from "./wire.mjs"
 import { markdown, validateReview } from "../browser/protocol.mjs"
 import { feedbackInput } from "../delivery.mjs"
 
-export const registryRoot = () => path.join(os.homedir(), ".local/share/opencode-annotate/targets")
+export const registryRoot = () => path.join(os.homedir(), ".local/share/open-annotate/targets")
 export async function listTargets(root = registryRoot()) {
   let files
   try { files = await readdir(root) } catch (error) { if (error.code === "ENOENT") return []; throw error }

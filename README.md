@@ -203,7 +203,7 @@ See [AGY install](#antigravity-cli-agy) for skill and hook setup. How AGY review
 - **Skill and CLI**: if the Herdr TUI hook declines, the `annotate` skill runs `agy-annotate tui [path]` in an overlay or split. Outside Herdr on macOS, it opens a Ghostty (172x48) or Terminal.app window. Running `agy-annotate tui` directly on an interactive shell TTY opens inline.
 - **Webpages**: explicit URL and HTML targets invoke `agy-annotate web` to pair the session and open the browser companion.
 - **Sending**: `Ctrl+S` or the Send button returns feedback to the captured AGY conversation; `q` sends pending notes and closes (or closes if empty), and `Ctrl+C` closes without sending. Direct reviews in Herdr TUI or Herdr.app start a turn on `idle` or `done` and queue on `working`; skill-invoked reviews queue for `SessionStart`, `PreInvocation`, and `Stop` hooks.
-- **Logs**: declined slash interceptions and popup outcomes log to `~/.local/share/opencode-annotate/agy-review.log`.
+- **Logs**: declined slash interceptions and popup outcomes log to `~/.local/share/open-annotate/agy-review.log`.
 
 ```sh
 npx --package @nxxxsooo/open-annotate@latest agy-annotate status
@@ -317,7 +317,7 @@ Enable auto-annotation in `opencode.jsonc` (or `opencode.json`), preserving exis
 
 A `what?` note stays short in the review. When you send, the feedback appends one instruction asking for plain-language explanations with concrete examples where helpful, tied to the current task, while holding pending actions until you confirm.
 
-Change or clear that instruction (`""` sends notes alone) in `~/.config/opencode-annotate/tui.toml` (`%APPDATA%/opencode-annotate/tui.toml` on Windows):
+Change or clear that instruction (`""` sends notes alone) in `~/.config/open-annotate/tui.toml` (`%APPDATA%/open-annotate/tui.toml` on Windows):
 
 ```toml
 [prompts]
@@ -334,7 +334,7 @@ A missing default `what` skill is skipped. A missing custom `whatSkill` stops th
 
 ### Theme, layout, and plugin options
 
-Layout and `[keys]` settings live in `~/.config/opencode-annotate/tui.toml` (`%APPDATA%/opencode-annotate/tui.toml` on Windows). Example readable-column layout:
+Layout and `[keys]` settings live in `~/.config/open-annotate/tui.toml` (`%APPDATA%/open-annotate/tui.toml` on Windows). Example readable-column layout:
 
 ```toml
 [ui]
@@ -399,6 +399,7 @@ Run `/reload` if commands have not refreshed, and check the installed version wi
 ## Upgrade notes
 
 - **From `@nxxxsooo/opencode-annotate`**: replace the package value in `opencode.json(c)` with `@nxxxsooo/open-annotate@latest`, keep your options, then run `opencode plugin list`.
+- **To 0.23.0+**: configuration moved to `~/.config/open-annotate/` and data to `~/.local/share/open-annotate/` (`%APPDATA%` and `%LOCALAPPDATA%` on Windows). Before starting the new version, move `~/.config/opencode-annotate` and `~/.local/share/opencode-annotate` to the new names; the old paths are no longer read. OpenCode then re-registers the Chrome native host and active sessions; with AGY alone, run `npm run install:bridge`.
 - **From `opencode-plannotator-tui` (0.4.2 and earlier)**: run `opencode plugin remove opencode-plannotator-tui@latest`, install `@nxxxsooo/open-annotate@latest`, and move the entry from `cli.json` to `opencode.json(c)` keeping its `options` and keeping a single entry so the TUI loads once and server options sync.
 - **To 0.16.0+**: `/ref` (`--all`, `--tui`) and `annotate_session_*` session tools moved to Another. Install Another 0.28.0+ and run `another setup` for cross-agent `/ref`, keep existing `opencode.json(c)` options, and remove any `annotate_session_*` permission rules.
 

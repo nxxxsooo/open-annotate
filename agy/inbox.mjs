@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import path from "node:path"
 import os from "node:os"
 
-export const defaultInboxRoot = () => path.join(os.homedir(), ".local/share/opencode-annotate/inbox")
+export const defaultInboxRoot = () => path.join(os.homedir(), ".local/share/open-annotate/inbox")
 
 export async function enqueueAnnotations(conversationId, payload, inboxRoot = defaultInboxRoot()) {
   if (!conversationId) throw new Error("Conversation ID is required to enqueue annotations")

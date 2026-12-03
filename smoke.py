@@ -567,7 +567,7 @@ export default {{
                       ["-R", str(unpacked)], ["-a", "Google Chrome", html_file.as_uri()]], opened
 
     # Automatic registration provides a receiver without a separate command.
-    registry = fixture_home / ".local/share/opencode-annotate/targets"
+    registry = fixture_home / ".local/share/open-annotate/targets"
     target = next(json.loads(p.read_text()) for p in registry.glob("*.json")
                   if json.loads(p.read_text()).get("sessionID") == session)
     batch = {"action": "send", "targetID": target["id"], "batchID": "12345678-1234-1234-1234-123456789012",

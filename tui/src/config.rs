@@ -1,7 +1,7 @@
 //! User configuration: one small TOML file, strict about what it accepts.
 //!
-//! `$PLANNOTATOR_TUI_CONFIG` → `$XDG_CONFIG_HOME/opencode-annotate/tui.toml` →
-//! `~/.config/opencode-annotate/tui.toml`. A missing file means defaults. An unknown key is an
+//! `$PLANNOTATOR_TUI_CONFIG` → `$XDG_CONFIG_HOME/open-annotate/tui.toml` →
+//! `~/.config/open-annotate/tui.toml`. A missing file means defaults. An unknown key is an
 //! error that names the key, so a typo never silently falls back to a default.
 
 use std::fmt;
@@ -180,10 +180,10 @@ pub(crate) fn config_path(env: impl Fn(&str) -> Option<String>, home: &Path) -> 
     }
     #[cfg(windows)]
     if let Some(appdata) = env("APPDATA").map(PathBuf::from).filter(|p| p.is_absolute()) {
-        return appdata.join("opencode-annotate").join("tui.toml");
+        return appdata.join("open-annotate").join("tui.toml");
     }
     let xdg = env("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-    xdg.unwrap_or_else(|| home.join(".config")).join("opencode-annotate").join("tui.toml")
+    xdg.unwrap_or_else(|| home.join(".config")).join("open-annotate").join("tui.toml")
 }
 
 impl Config {
@@ -253,7 +253,7 @@ mod tests {
         let lookup = |k: &str| (k == "APPDATA").then(|| r"C:\Users\u\AppData\Roaming".to_owned());
         assert_eq!(
             config_path(lookup, Path::new(r"C:\Users\u")),
-            PathBuf::from(r"C:\Users\u\AppData\Roaming\opencode-annotate\tui.toml")
+            PathBuf::from(r"C:\Users\u\AppData\Roaming\open-annotate\tui.toml")
         );
     }
 
@@ -273,17 +273,14 @@ mod tests {
         );
         assert_eq!(
             config_path(lookup(&[("XDG_CONFIG_HOME", "/x")]), home),
-            PathBuf::from("/x/opencode-annotate/tui.toml")
+            PathBuf::from("/x/open-annotate/tui.toml")
         );
         // A relative XDG_CONFIG_HOME is ignored, as the spec requires.
         assert_eq!(
             config_path(lookup(&[("XDG_CONFIG_HOME", "rel")]), home),
-            PathBuf::from("/home/u/.config/opencode-annotate/tui.toml")
+            PathBuf::from("/home/u/.config/open-annotate/tui.toml")
         );
-        assert_eq!(
-            config_path(lookup(&[]), home),
-            PathBuf::from("/home/u/.config/opencode-annotate/tui.toml")
-        );
+        assert_eq!(config_path(lookup(&[]), home), PathBuf::from("/home/u/.config/open-annotate/tui.toml"));
     }
 
     #[test]

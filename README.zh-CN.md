@@ -211,7 +211,7 @@ skill 与 hook 的安装方法见 [AGY 安装](#antigravity-cli-agy)。AGY 审�
 - **Skill 与 CLI**：如果 Herdr TUI hook 拒绝接管，`annotate` skill 会在 overlay 或分屏中运行 `agy-annotate tui [path]`。在 macOS 上且不在 Herdr 里时，它会新开 Ghostty（172x48）或 Terminal.app 窗口。在交互式 shell TTY 上直接运行 `agy-annotate tui` 会在当前终端内联打开。
 - **网页**：明确给出 URL 或 HTML 目标时会调用 `agy-annotate web` 配对当前会话并打开浏览器扩展。
 - **发送**：`Ctrl+S` 或 Send 按钮将反馈送回捕获的 AGY 对话；`q` 发送待处理批注并关闭（空批注直接关闭），`Ctrl+C` 关闭不发送。在 Herdr TUI 或 Herdr.app 直接发起的审阅会在 `idle` 或 `done` 时启动新轮次、`working` 时入队；由 skill 打开的审阅会入队等待 `SessionStart`、`PreInvocation` 和 `Stop` hooks。
-- **日志**：被拒绝的斜杠拦截和弹窗运行结果记录在 `~/.local/share/opencode-annotate/agy-review.log`。
+- **日志**：被拒绝的斜杠拦截和弹窗运行结果记录在 `~/.local/share/open-annotate/agy-review.log`。
 
 ```sh
 npx --package @nxxxsooo/open-annotate@latest agy-annotate status
@@ -333,7 +333,7 @@ npm run install:safari
 
 `what?` 批注在审阅界面里保持简短。发送时，反馈会自动附上一条指令，要求贴合当前任务用大白话配合具体例子（有帮助时）把问题讲清楚，并在你确认前暂缓执行待定操作。
 
-可在 `~/.config/opencode-annotate/tui.toml`（Windows 为 `%APPDATA%/opencode-annotate/tui.toml`）修改或清空这条指令（设为 `""` 就只发送批注本身）：
+可在 `~/.config/open-annotate/tui.toml`（Windows 为 `%APPDATA%/open-annotate/tui.toml`）修改或清空这条指令（设为 `""` 就只发送批注本身）：
 
 ```toml
 [prompts]
@@ -350,7 +350,7 @@ what = "Explain each passage marked what? in two sentences, then stop."
 
 ### 主题、布局与插件选项
 
-布局和 `[keys]` 按键配置放在 `~/.config/opencode-annotate/tui.toml`（Windows 为 `%APPDATA%/opencode-annotate/tui.toml`）。易读列宽布局示例：
+布局和 `[keys]` 按键配置放在 `~/.config/open-annotate/tui.toml`（Windows 为 `%APPDATA%/open-annotate/tui.toml`）。易读列宽布局示例：
 
 ```toml
 [ui]
@@ -415,6 +415,7 @@ opencode plugin remove @nxxxsooo/open-annotate@latest
 ## 升级说明
 
 - **从 `@nxxxsooo/opencode-annotate` 升级**：把 `opencode.json(c)` 中的包名换成 `@nxxxsooo/open-annotate@latest`，保留原有 `options`，然后运行 `opencode plugin list`。
+- **升级到 0.23.0+**：配置移到 `~/.config/open-annotate/`，数据移到 `~/.local/share/open-annotate/`（Windows 为 `%APPDATA%` 和 `%LOCALAPPDATA%` 下的同名目录）。启动新版本前，把 `~/.config/opencode-annotate` 和 `~/.local/share/opencode-annotate` 改成新名字，旧路径不再读取。之后 OpenCode 会重新注册 Chrome native host 和活动会话；只用 AGY 时运行 `npm run install:bridge`。
 - **从 `opencode-plannotator-tui`（0.4.2 及更早版本）升级**：运行 `opencode plugin remove opencode-plannotator-tui@latest`，安装 `@nxxxsooo/open-annotate@latest`，并把条目从 `cli.json` 移到 `opencode.json(c)`，同时保留 `options` 且只留单一条目，保证 TUI 只加载一次并同步服务端选项。
 - **升级到 0.16.0+**：`/ref`（`--all`、`--tui`）和 `annotate_session_*` 会话工具已移至 Another。请安装 Another 0.28.0+ 并运行 `another setup` 以获得跨 agent 的 `/ref`，保留 `opencode.json(c)` 里现有的 `options`，并删掉所有 `annotate_session_*` 权限规则。
 

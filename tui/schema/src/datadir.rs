@@ -18,15 +18,15 @@ pub fn data_dir(env: impl Fn(&str) -> Option<String>, home: &Path) -> PathBuf {
     }
     #[cfg(windows)]
     if let Some(appdata) = env("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute()) {
-        return appdata.join("opencode-annotate").join("tui");
+        return appdata.join("open-annotate").join("tui");
     }
     if let Some(xdg) = env("XDG_DATA_HOME").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
         let xdg = PathBuf::from(xdg);
         if xdg.is_absolute() {
-            return xdg.join("opencode-annotate").join("tui");
+            return xdg.join("open-annotate").join("tui");
         }
     }
-    home.join(".local/share/opencode-annotate/tui")
+    home.join(".local/share/open-annotate/tui")
 }
 
 /// Plannotator's `sanitizeTag`: lowercase, spaces and underscores to hyphens, strip
@@ -134,19 +134,16 @@ mod tests {
         assert_eq!(data_dir(env_of(&[("PLANNOTATOR_DATA_DIR", "/custom")]), home), Path::new("/custom"));
         // XDG applies only when absolute (`/xdg` is absolute on Unix only).
         #[cfg(unix)]
-        assert_eq!(
-            data_dir(env_of(&[("XDG_DATA_HOME", "/xdg")]), home),
-            Path::new("/xdg/opencode-annotate/tui")
-        );
+        assert_eq!(data_dir(env_of(&[("XDG_DATA_HOME", "/xdg")]), home), Path::new("/xdg/open-annotate/tui"));
         assert_eq!(
             data_dir(env_of(&[("XDG_DATA_HOME", "relative")]), home),
-            Path::new("/home/u/.local/share/opencode-annotate/tui")
+            Path::new("/home/u/.local/share/open-annotate/tui")
         );
         assert_eq!(
             data_dir(env_of(&[("XDG_DATA_HOME", "  ")]), home),
-            Path::new("/home/u/.local/share/opencode-annotate/tui")
+            Path::new("/home/u/.local/share/open-annotate/tui")
         );
-        assert_eq!(data_dir(env_of(&[]), home), Path::new("/home/u/.local/share/opencode-annotate/tui"));
+        assert_eq!(data_dir(env_of(&[]), home), Path::new("/home/u/.local/share/open-annotate/tui"));
     }
 
     #[test]

@@ -28,8 +28,8 @@ Windows native tests run in CI; the OpenCode terminal handoff still needs Window
 
 ## Configuration and delivery
 
-User layout and key settings live in `~/.config/opencode-annotate/tui.toml`
-(`%APPDATA%/opencode-annotate/tui.toml` on Windows). A comfortable layout:
+User layout and key settings live in `~/.config/open-annotate/tui.toml`
+(`%APPDATA%/open-annotate/tui.toml` on Windows). A comfortable layout:
 
 ```toml
 [ui]
@@ -53,8 +53,8 @@ keys remain stable so existing retained drafts can be recovered. They do not fet
 load anything from another project. `PLANNOTATOR_TUI_CONFIG` selects a private per-review
 theme copy; the user's file stays intact.
 
-Standalone annotation data defaults to `~/.local/share/opencode-annotate/tui`
-(`%LOCALAPPDATA%/opencode-annotate/tui` on Windows). Hosted reviews use their own private
+Standalone annotation data defaults to `~/.local/share/open-annotate/tui`
+(`%LOCALAPPDATA%/open-annotate/tui` on Windows). Hosted reviews use their own private
 snapshot stores. An explicit `PLANNOTATOR_DATA_DIR` can still open a retained older draft.
 
 ## Herdr
