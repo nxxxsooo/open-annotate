@@ -857,25 +857,16 @@ fn a_comment_can_span_lines_and_enter_saves_it() {
     let rows = draw(&mut app);
     assert!(rows.iter().any(|r| r.contains("first line")), "compose shows line one: {rows:?}");
     assert!(rows.iter().any(|r| r.contains("second")), "compose shows line two");
-    assert!(rows.iter().any(|r| r.contains("alt+enter new line")), "hint shows the fallback key");
     app.handle_event(&key(KeyCode::Enter, KeyModifiers::NONE)).expect("save");
     let placed = app.open.store.placed();
     assert_eq!(placed.last().expect("annotation").annotation.body, "first line\nsecond\nthird");
 }
 
 #[test]
-fn compose_hints_fit_their_borders_at_every_width() {
+fn the_compose_border_carries_no_hints_at_any_width() {
     let mut app = app(Box::new(Discard));
-    for (cols, top, bottom) in [
-        (90, "comment · enter saves · ctrl+s sends", "esc cancels · shift+enter new line · ctrl+j"),
-        (40, "comment · enter saves · ctrl+s sends", "esc cancels · shift+enter new line"),
-        (26, "comment · enter saves", "esc cancels"),
-        (14, "comment", "esc cancels"),
-        (9, "comment", ""),
-        (8, "", ""),
-    ] {
+    for cols in [90, 40, 14, 8] {
         app.mode = Mode::Compose;
-        app.shift_enter = true;
         let mut terminal = Terminal::new(TestBackend::new(cols, 16)).expect("terminal");
         terminal.draw(|frame| app.draw(frame)).expect("draw");
         let inner = app.geometry.compose;
@@ -894,8 +885,8 @@ fn compose_hints_fit_their_borders_at_every_width() {
                 .trim_matches(['─', ' '])
                 .to_owned()
         };
-        assert_eq!(hint(inner.y - 1), top, "{cols} columns, top");
-        assert_eq!(hint(inner.bottom()), bottom, "{cols} columns, bottom");
+        assert_eq!(hint(inner.y - 1), "", "{cols} columns, top");
+        assert_eq!(hint(inner.bottom()), "", "{cols} columns, bottom");
     }
 }
 

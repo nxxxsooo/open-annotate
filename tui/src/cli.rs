@@ -379,8 +379,7 @@ pub(crate) fn run_ui(build: impl FnOnce(usize) -> Result<App>) -> Result<()> {
         execute!(stdout(), EnableMouseCapture)?;
         let _ = execute!(stdout(), EnableBracketedPaste);
         // Shift+Enter is only distinguishable from Enter where the kitty keyboard protocol
-        // holds end to end (terminal, and any multiplexer in between). Ask for it; the flag
-        // gates the compose box's hint so it never advertises a key that cannot arrive.
+        // holds end to end (terminal, and any multiplexer in between). Ask for it.
         shift_enter = ratatui::crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false);
         if shift_enter {
             let _ = execute!(
@@ -390,7 +389,6 @@ pub(crate) fn run_ui(build: impl FnOnce(usize) -> Result<App>) -> Result<()> {
         }
         let width = doc_width(terminal.size().map_or(120, |s| s.width));
         build(width).and_then(|mut app| {
-            app.shift_enter = shift_enter;
             app.keys = config.keys;
             app.ui = config.ui;
             app.toolbar_images.clone_from(&toolbar_images);
