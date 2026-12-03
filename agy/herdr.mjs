@@ -19,7 +19,7 @@ export function focusedPane(env) {
 // Herdr notifications vanish; keep each popup outcome and declined slash
 // interception so a lost review can be traced afterwards.
 export async function recordHerdrOutcome(conversationId, status) {
-  const log = path.join(os.homedir(), ".local/share/opencode-annotate/agy-review.log")
+  const log = path.join(os.homedir(), ".local/share/open-annotate/agy-review.log")
   const line = `${new Date().toISOString()}\t${conversationId ?? "-"}\t${String(status).replace(/\s+/g, " ")}\n`
   await mkdir(path.dirname(log), { recursive: true, mode: 0o700 })
     .then(() => appendFile(log, line, { mode: 0o600 })).catch(() => {})

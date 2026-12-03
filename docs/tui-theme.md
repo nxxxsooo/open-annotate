@@ -77,7 +77,7 @@ and the confirmation paths leave with `Ctrl+C` instead of `q`.
 
 ## Layout
 
-The user file `~/.config/opencode-annotate/tui.toml` can set `horizontal_margin = 2`,
+The user file `~/.config/open-annotate/tui.toml` can set `horizontal_margin = 2`,
 `max_width = 168` and `doc_width = 120`. `doc_width` caps the document's text
 columns, so wide terminals keep a readable column beside a 42-column comment rail.
 Font family and size stay with the terminal.

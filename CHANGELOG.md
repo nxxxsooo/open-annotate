@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Configuration lives in `~/.config/open-annotate/` (`tui.toml`) and data in
+  `~/.local/share/open-annotate/` (TUI drafts, AGY inbox and log, session targets,
+  Chrome native host); on Windows, under `%APPDATA%` and `%LOCALAPPDATA%`. Before
+  starting this version, move `~/.config/opencode-annotate` and
+  `~/.local/share/opencode-annotate` to the new names; the old paths are no longer
+  read. OpenCode then re-registers the Chrome native host and active sessions; with
+  AGY alone, run `npm run install:bridge`. `PLANNOTATOR_TUI_CONFIG` and
+  `PLANNOTATOR_DATA_DIR` still override the locations. Runtime IDs are unchanged.
+
 ## 0.22.2 — Comment box without key hints
 
 - The TUI comment box shows no key hints. Enter still saves, Ctrl+S saves and
