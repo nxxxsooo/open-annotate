@@ -10,6 +10,9 @@
   read. OpenCode then re-registers the Chrome native host and active sessions; with
   AGY alone, run `npm run install:bridge`. `PLANNOTATOR_TUI_CONFIG` and
   `PLANNOTATOR_DATA_DIR` still override the locations. Runtime IDs are unchanged.
+- Paseo agents can open the terminal reviewer for their latest reply or a local
+  document. Press `q` to send notes back to the originating agent, or `Ctrl+C`
+  to keep the notes for sending or discarding in the **Annotate** panel.
 
 ## 0.22.2 — Comment box without key hints
 

@@ -1,0 +1,7 @@
+{
+  "id": "open-annotate",
+  "name": "Open Annotate",
+  "requirements": {
+    "paseo": ">=0.18.2"
+  }
+}

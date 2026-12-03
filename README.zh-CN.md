@@ -7,7 +7,7 @@
 [![CI](https://github.com/nxxxsooo/open-annotate/actions/workflows/ci.yml/badge.svg)](https://github.com/nxxxsooo/open-annotate/actions/workflows/ci.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[网站](https://mjshao.fun/open-annotate/) · [安装](#install) · [工作流](#workflows) · [Herdr](#herdr) · [AGY](#antigravity-agy-support) · [浏览器审阅](#browser-review-optional) · [配置](#configuration)
+[网站](https://mjshao.fun/open-annotate/) · [安装](#install) · [工作流](#workflows) · [Herdr](#herdr) · [AGY](#antigravity-agy-support) · [Paseo](#paseo) · [浏览器审阅](#browser-review-optional) · [配置](#configuration)
 
 这个非官方 OpenCode 插件内置了来自 `tui/` 的原生 Rust [终端审阅器](tui/README.md)，无需额外安装审阅器。它同时支持 OpenCode 用户、Antigravity CLI (AGY) 用户、Herdr 与 Herdr.app 窗格，以及可选的 Chrome 或 Safari 网页审阅。npm 包名为 `@nxxxsooo/open-annotate`。
 
@@ -16,6 +16,7 @@
 | OpenCode（内置 TUI） | AI 回复、Markdown、文本与配置文件 | `/annotate`、`/annotate-file`、`/annotate-pick`、`/annotate-selection` | [OpenCode 安装](#opencode) |
 | Antigravity CLI (AGY) | AGY 回复、Markdown、网页 | `/annotate`（hook 或 `annotate` skill）、`agy-annotate` | [AGY 安装](#antigravity-cli-agy) |
 | Herdr / Herdr.app | agent 回复、文件、窗格终端输出 | `prefix+a`（`annotate.review`）、`annotate-tui herdr`、Herdr.app peek 或窗格 | [Herdr](#herdr) |
+| Paseo | agent 回复、本地文档 | `/annotate`、`/annotate <file>`、Command Center | [Paseo](#paseo) |
 | Chrome（可选） | 网页、本地 HTML（直接发送） | `/annotate <url-or-html>`、`agy-annotate web`、`Alt+Shift+A` | [浏览器安装](#local-browser-enabled-installation) |
 | Safari（可选） | 网页、本地 HTML（仅复制到剪贴板） | `/annotate <url-or-html>`（`"browser": "Safari"`）、`Option+Shift+A` | [Safari](#safari-copy-only) |
 
@@ -46,7 +47,7 @@ OpenCode 通过全局 `opencode.json` 或 `opencode.jsonc` 中的同一条配置
 }
 ```
 
-安装或更新时，`@latest` 会选择当前最新的 npm 版本；发布新版本不会自动替换本地已安装的副本。如果只用 OpenCode，可直接跳到[3 步完成首次审阅](#first-review-in-3-steps)；下文的 AGY、Herdr 和浏览器配置都是可选的。
+安装或更新时，`@latest` 会选择当前最新的 npm 版本；发布新版本不会自动替换本地已安装的副本。如果只用 OpenCode，可直接跳到[3 步完成首次审阅](#first-review-in-3-steps)；下文的 AGY、Herdr、Paseo 和浏览器配置都是可选的。
 
 ### Antigravity CLI (AGY)
 
@@ -60,6 +61,24 @@ AGY 不需要 OpenCode。先全局安装包（`npm install -g @nxxxsooo/open-ann
 
 - **Herdr.app（`herdr-core`）**：直接调用 `hc` 和 `herdr-app`，不需要 Herdr TUI 插件清单。要在 Herdr.app 里用 AGY，先完成 [Antigravity CLI (AGY)](#antigravity-cli-agy) 的第 1、2 步，再看 [Herdr.app](#herdrapp) 和 [Antigravity (AGY) 支持](#antigravity-agy-support)。
 - **macOS 上的 Herdr TUI**（已在 Herdr 0.9.5 测试）：在插件目录保存 `herdr-plugin.toml`（路径指向同一份安装），运行 `herdr plugin link /absolute/path/to/plugin-directory`，然后在 Herdr 的 `config.toml` 中将 `prefix+a` 绑定到 `annotate.review`。详见[清单与快捷键配置](tui/README.md#herdr)。
+
+### Paseo
+
+需要在 macOS 或 Linux 上运行 Paseo 0.18.2 或更新版本，并在守护进程上启用插件。从 npm 安装，包内已包含审阅器：
+
+```sh
+paseo plugin install npm:@nxxxsooo/open-annotate:paseo
+```
+
+已通过 npm 安装的插件可用 `paseo plugin update open-annotate` 更新。本地开发时，在检出的仓库中运行 `npm run build:tui` 构建审阅器，再安装插件目录：
+
+```sh
+paseo plugin install /absolute/path/to/open-annotate/paseo
+```
+
+在 Paseo agent 的输入框中运行 `/annotate` 审阅最近一条已完成的回复，或用 `/annotate <file>` 审阅本地文档。相对路径以 agent 的工作目录为准。也可以在 Command Center 中选择 **Annotate latest reply**。**Annotate** 面板会显示审阅状态，也可以从这里切回审阅器终端。
+
+按 `q` 将批注发回原 agent。按 `Ctrl+C` 保留批注，之后可在 **Annotate** 面板中选择 **Send** 或 **Discard**。
 
 <a id="local-browser-enabled-installation"></a>
 
