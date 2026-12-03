@@ -1,5 +1,33 @@
 # Releasing
 
+## 0.23.0 — Paseo plugin and data paths — 2026-12-03
+
+On 2026-12-03, Mingjian tried the first design in Paseo 0.18.2. The
+`annotate-tui …` tab used Dracula colors, and `q` delivered two annotations to
+the originating OpenCode agent. He rejected the separate tab, the lack of return
+focus after `q`, and the separate Annotate panel.
+
+He then tried the shipped design in Paseo 0.19.0. `/annotate` opened a right-hand
+split with Dracula colors and the tab title `annotate-t…`. There was no Annotate
+panel. He confirmed both `q` and `Ctrl+C` and approved shipping. Paseo’s default
+code font produced gaps in CJK text; both READMEs document how to select a
+monospace code font with double-width CJK glyphs.
+
+| Surface | Verified state |
+|---|---|
+| Source | [Split PR #25](https://github.com/nxxxsooo/open-annotate/pull/25) merged as `ff930a7dc98e4cd812ba3f6613e883720fec7c5d`. [Release PR #27](https://github.com/nxxxsooo/open-annotate/pull/27) merged as `cdaa3e05fc3a37ec64e80488bb0737689e816067`, tagged `v0.23.0`. The release also includes [PR #22](https://github.com/nxxxsooo/open-annotate/pull/22), which moved configuration and data to the `open-annotate` paths. Browser protocol remains 11. |
+| Checks | Native build, 409 Rust tests, 152 Node tests, package dry-run, 61 isolated Chrome scenarios, and 23 isolated OpenCode smoke scenarios passed. CI passed for the [split PR](https://github.com/nxxxsooo/open-annotate/actions/runs/47072658928), [split merge](https://github.com/nxxxsooo/open-annotate/actions/runs/47073797900), [release PR](https://github.com/nxxxsooo/open-annotate/actions/runs/47077757709), and [tagged main commit](https://github.com/nxxxsooo/open-annotate/actions/runs/47085148769). |
+| Publish | [Trusted publish run 47085808849](https://github.com/nxxxsooo/open-annotate/actions/runs/47085808849) and [GitHub Release v0.23.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.23.0). |
+| Registry | npm `latest` is `0.23.0` with the tagged `gitHead`. The 88-file tarball matched npm’s SHA-512 and SHA-1 and the package reconstructed from tagged source and all five publish artifacts. It contains 13 Paseo runtime files. All 23 isolated OpenCode smoke scenarios passed from the published package. |
+| Paseo registry install | `paseo plugin install npm:@nxxxsooo/open-annotate:paseo` loaded in an isolated Paseo 0.19.0 daemon and opened a review using the package’s bundled darwin-arm64 reviewer. |
+| Maintainer install | OpenCode resolves the main checkout; its rebuilt darwin-arm64 reviewer reports `0.23.0`. At release time, the maintainer’s Paseo used the separate 0.24 cover-mode development build from `.worktrees/paseo-cover`. |
+
+Only Mingjian exercised live Paseo. The isolated daemon verified document review,
+hook-injected environment, PTY `q` delivery to a mock agent, and `Ctrl+C` draft
+recovery and release without sending. Layout tests covered phone placement;
+the phone UI and Command Center were not exercised live. Release smoke tests
+did not resume a live model turn or use the daily Chrome profile or installed Safari UI.
+
 ## 0.22.2 — Comment box without key hints — 2026-12-03
 
 | Surface | Verified state |
