@@ -39,3 +39,6 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: python3 scripts/verify-package.test.py
+      - run: npm ci --prefix paseo --ignore-scripts
+      - run: npm run typecheck --prefix paseo
+      - run: npm test --prefix paseo

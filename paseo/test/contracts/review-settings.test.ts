@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reviewSettings } from "../shared/settings.ts";
-import { startReview } from "../shared/review.ts";
+import { reviewSettings } from "../../shared/settings.ts";
+import { startReview } from "../../shared/review.ts";
 
 test("review placement defaults to split and accepts cover as a saved override", () => {
   assert.deepEqual(reviewSettings.schema.parse({}), { placement: "split" });
