@@ -45,13 +45,13 @@ export type ReviewPaseo = {
   };
 };
 
-type Draft = { directory: string; count: number; text: string };
 type Listener = (state: ReviewState) => void;
+type Open = Extract<ReviewState, { status: "open" }>;
+type Failure = Extract<ReviewState, { status: "failed" }>;
 type Review = {
   state: ReviewState;
-  start?: Promise<{ terminalId: string }>;
-  draft?: Draft;
-  resolvingDraft?: boolean;
+  start?: Promise<Open>;
+  release?: Promise<{ released: boolean }>;
 };
 
 const idle = { status: "idle" } as const;
@@ -99,6 +99,14 @@ export function createReviews({
   pendingTerminals = new Map() as TerminalLaunches,
   inputSource = createInputSource(),
   configEnv = {},
+  notifyFailure = () => Promise.resolve(),
+}: {
+  pollInterval?: number;
+  tempRoot?: string;
+  pendingTerminals?: TerminalLaunches;
+  inputSource?: ReturnType<typeof createInputSource>;
+  configEnv?: Record<string, string>;
+  notifyFailure?: (agentId: string, failure: Failure) => Promise<void>;
 } = {}) {
   const reviews = new Map<string, Review>();
   const listeners = new Map<string, Set<Listener>>();
@@ -115,25 +123,25 @@ export function createReviews({
   function update(agentId: string, review: Review, state: ReviewState) {
     if (signal.aborted) return;
     review.state = state;
-    if (state.status === "idle") reviews.delete(agentId);
     for (const listener of listeners.get(agentId) ?? []) listener(state);
   }
 
-  function fail(agentId: string, review: Review, error: unknown, directory?: string) {
+  async function fail(agentId: string, review: Review, error: unknown, terminalId: string, directory: string) {
+    if (signal.aborted) return;
     const message = error instanceof Error ? error.message : String(error);
-    update(agentId, review, { status: "failed", message, ...(directory ? { directory } : {}) });
+    const failure = { status: "failed", terminalId, message, directory } as const;
+    update(agentId, review, failure);
+    await notifyFailure(agentId, failure).catch((error) => console.error("Could not notify about review failure:", error));
   }
 
-  async function deliver(agentId: string, review: Review, draft: Draft, paseo: ReviewPaseo) {
+  async function deliver(text: string, directory: string, agentId: string, paseo: ReviewPaseo) {
     ensureActive();
-    await paseo.agents.ref(agentId).send(draft.text, { activeTurnBehavior: "queue" });
-    review.draft = undefined;
+    await paseo.agents.ref(agentId).send(text, { activeTurnBehavior: "queue" });
     try {
-      await rm(draft.directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true });
     } catch (error) {
       throw new Error("Notes were sent, but the review directory could not be removed.", { cause: error });
     }
-    update(agentId, review, { status: "sent", count: draft.count });
   }
 
   async function open(input: StartInput, review: Review, paseo: ReviewPaseo) {
@@ -180,9 +188,10 @@ export function createReviews({
         pendingTerminals.delete(file);
       }
       ensureActive();
-      update(agentId, review, { status: "open", terminalId: terminal.id, subject: source.subject?.path ?? "Latest reply" });
+      const opened = { status: "open", terminalId: terminal.id } as const;
+      update(agentId, review, opened);
       schedule();
-      return { terminalId: terminal.id };
+      return opened;
 
       function schedule() {
         const timer = setTimeout(() => {
@@ -210,49 +219,29 @@ export function createReviews({
           const feedback = parseFeedback(stdout);
           if (!feedback) {
             await rm(reviewDir, { recursive: true, force: true });
-            update(agentId, review, idle);
+            update(agentId, review, { status: "idle", terminalId: terminal.id });
             return;
           }
-          const draft = {
-            directory: reviewDir,
-            count: feedback.count,
-            text: feedbackMessage(source.subject, feedback.markdown),
-          };
-          await writeFile(join(reviewDir, "feedback.md"), draft.text, { mode: 0o600 });
+          const text = feedbackMessage(source.subject, feedback.markdown);
+          await writeFile(join(reviewDir, "feedback.md"), text, { mode: 0o600 });
           if ((await sendIntent(reviewEnv.PLANNOTATOR_TUI_SEND_INTENT)).trim() === "send") {
-            await deliver(agentId, review, draft, paseo);
+            await deliver(text, reviewDir, agentId, paseo);
+            update(agentId, review, { status: "sent", terminalId: terminal.id, count: feedback.count });
           } else {
-            review.draft = draft;
-            update(agentId, review, { status: "unsent", count: draft.count, directory: reviewDir });
+            update(agentId, review, { status: "draft", terminalId: terminal.id, text, directory: reviewDir });
           }
         } catch (error) {
           await restoreInput();
-          fail(agentId, review, error, reviewDir);
+          await fail(agentId, review, error, terminal.id, reviewDir);
         }
       }
     } catch (error) {
       await restoreInput();
-      fail(agentId, review, error, directory);
+      if (directory) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`${message}\nReview kept in ${directory}`, { cause: error });
+      }
       throw error;
-    }
-  }
-
-  async function withDraft(agentId: string, action: (review: Review, draft: Draft) => Promise<void>) {
-    ensureActive();
-    const review = reviews.get(agentId);
-    if (!review?.draft) throw new Error("There are no unsent notes for this agent.");
-    if (review.resolvingDraft) throw new Error("The unsent notes are already being handled.");
-    const draft = review.draft;
-    review.resolvingDraft = true;
-    try {
-      await action(review, draft);
-      return draft.count;
-    } catch (error) {
-      review.draft = undefined;
-      fail(agentId, review, error, draft.directory);
-      throw error;
-    } finally {
-      review.resolvingDraft = false;
     }
   }
 
@@ -261,10 +250,10 @@ export function createReviews({
       ensureActive();
       const { agentId } = input;
       const review: Review = reviews.get(agentId) ?? { state: idle };
+      if (review.release) await review.release;
+      ensureActive();
       if (review.start) return review.start;
-      if (review.state.status === "open") return { terminalId: review.state.terminalId };
-      if (review.resolvingDraft) throw new Error("The unsent notes are already being handled.");
-      if (review.draft) throw new Error("Send or discard the unsent notes in the Annotate panel first.");
+      if (review.state.status === "open" || review.state.status === "draft") return review.state;
       reviews.set(agentId, review);
       review.start = open(input, review, paseo);
       try {
@@ -273,16 +262,24 @@ export function createReviews({
         review.start = undefined;
       }
     },
-    async send(agentId: string, paseo: ReviewPaseo) {
-      const count = await withDraft(agentId, (review, draft) => deliver(agentId, review, draft, paseo));
-      return { count };
-    },
-    async discard(agentId: string) {
-      await withDraft(agentId, async (review, draft) => {
+    async release(agentId: string, terminalId: string) {
+      ensureActive();
+      const review = reviews.get(agentId);
+      if (!review || review.state.status !== "draft" || review.state.terminalId !== terminalId) {
+        return { released: false };
+      }
+      if (review.release) return review.release;
+      const draft = review.state;
+      review.release = (async () => {
         await rm(draft.directory, { recursive: true, force: true });
-        update(agentId, review, idle);
-      });
-      return { discarded: true } as const;
+        update(agentId, review, { status: "idle", terminalId });
+        return { released: true };
+      })();
+      try {
+        return await review.release;
+      } finally {
+        review.release = undefined;
+      }
     },
     subscribe(agentId: string, listener: Listener) {
       ensureActive();

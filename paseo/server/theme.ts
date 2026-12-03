@@ -66,7 +66,7 @@ export function reviewPalette({ colors }: ReviewTheme) {
 }
 
 // `annotate-tui config` serializes single-line [ui] options and puts [colors] last.
-export function rewriteConfig(normalized: string, chrome: Record<string, string>) {
+export function rewriteConfig(normalized: string, chrome?: Record<string, string>) {
   const marker = normalized.lastIndexOf("\n[colors]\n");
   const uiStart = normalized.indexOf("\n[ui]\n");
   const uiEnd = normalized.indexOf("\n[", uiStart + 1);
@@ -74,19 +74,19 @@ export function rewriteConfig(normalized: string, chrome: Record<string, string>
     throw new Error("Annotate TUI did not return its UI and color configuration.");
   }
   const ui = normalized.slice(uiStart, uiEnd).split("\n").filter((line) => !toolbarKeys.test(line));
-  const preserved = normalized.slice(marker + "\n[colors]\n".length).trim().split("\n").filter((line) => {
+  const preserved = chrome ? normalized.slice(marker + "\n[colors]\n".length).trim().split("\n").filter((line) => {
     const role = line.split("=")[0].trim();
     // Omitting Markdown overrides selects the reviewer's built-in palette for this mode.
     return role && !Object.hasOwn(chrome, role) && !markdownKeys.test(line);
-  });
-  const palette = Object.entries(chrome).map(([role, value]) => `${role} = "${value}"`);
+  }) : [];
+  const palette = Object.entries(chrome ?? {}).map(([role, value]) => `${role} = "${value}"`);
   return `${normalized.slice(0, uiStart)}${ui.join("\n")}${normalized.slice(uiEnd, marker)}\n[colors]\n${[...preserved, ...palette].join("\n")}\n`;
 }
 
 export async function prepareReviewTheme(
-  binary: string, directory: string, env: Record<string, string>, theme: ReviewTheme, signal: AbortSignal,
+  binary: string, directory: string, env: Record<string, string>, theme: ReviewTheme | undefined, signal: AbortSignal,
 ) {
-  const { mode, colors } = reviewPalette(theme);
+  const { mode, colors } = theme ? reviewPalette(theme) : { mode: "auto", colors: undefined };
   const themedEnv = { ...env, PLANNOTATOR_TUI_THEME: mode };
   const config = async (overrides: NodeJS.ProcessEnv) => (await execute(binary, ["config"], {
     cwd: directory, env: { ...process.env, ...overrides }, signal, timeout: 15000, maxBuffer: 1024 * 1024,
@@ -98,7 +98,7 @@ export async function prepareReviewTheme(
   if (effective.some((line) => toolbarKeys.test(line)) || !effective.includes(`theme = "${mode}"`)) {
     throw new Error("Annotate TUI did not apply the Paseo theme and text toolbar.");
   }
-  for (const [role, value] of Object.entries(colors)) {
+  for (const [role, value] of Object.entries(colors ?? {})) {
     if (!effective.includes(`${role} = "${value}"`)) {
       throw new Error(`Annotate TUI did not apply ${role}. Its launcher must honor PLANNOTATOR_TUI_CONFIG.`);
     }
