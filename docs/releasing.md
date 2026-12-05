@@ -1,5 +1,9 @@
 # Releasing
 
+## Paseo registry listing — 2026-12-05
+
+[PR #31](https://github.com/nxxxsooo/open-annotate/pull/31) merged as `af58352cd5496c8e03fb3e87f5024265c57f5147` with the listing metadata and the pinned `@nxxxsooo/open-annotate@0.24.0` reviewer. An isolated Paseo 0.19.0 daemon installed `git:nxxxsooo/open-annotate:paseo` from the branch head, ran the manifest build and reached `running`. Submission [getpaseo/plugins#4526](https://github.com/getpaseo/plugins/issues/4526) produced review [#4527](https://github.com/getpaseo/plugins/pull/4527), approved by `paseo-bot` and merged as `a76667acefb2f29fdc05e072244bceaa9b72b086`. [`nxxxsooo/open-annotate`](https://paseo.sh/plugins/nxxxsooo/open-annotate) pins `af58352` under `paseo/`, with review `passed_with_notes` (score 3; the native reviewer was inspected, not run) and health `excellent`. The registry serves both overviews, the icon and the split-review screenshot.
+
 ## 0.24.0 — Cover the chat while reviewing in Paseo — 2026-12-03
 
 Mingjian tried Cover in the live Paseo 0.19.0 desktop app with Dracula on

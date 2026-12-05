@@ -63,13 +63,15 @@ AGY does not require OpenCode. Install the package globally (`npm install -g @nx
 
 ### Paseo
 
-Requires Paseo 0.19.0+ with plugins enabled on a macOS or Linux daemon. Install from npm; the package includes the reviewer:
+Requires Paseo 0.19.0+ with plugins enabled on a macOS or Linux daemon with npm on its `PATH`. Install Open Annotate from the plugin gallery in **Settings → Plugins**, or run:
 
 ```sh
-paseo plugin install npm:@nxxxsooo/open-annotate:paseo
+paseo plugin add nxxxsooo/open-annotate
 ```
 
-Update an npm installation with `paseo plugin update open-annotate`. For local development, build the reviewer with `npm run build:tui` in the checkout and install the plugin directory:
+The [registry listing](https://paseo.sh/plugins/nxxxsooo/open-annotate) installs the reviewed revision. Installation fetches the reviewer from the `@nxxxsooo/open-annotate` npm version pinned in `paseo/package-lock.json`. `paseo plugin update open-annotate` moves to the next reviewed revision. To follow npm releases directly, install `npm:@nxxxsooo/open-annotate:paseo` instead.
+
+For local development, build the reviewer with `npm run build:tui` in the checkout and install the plugin directory:
 
 ```sh
 paseo plugin install /absolute/path/to/open-annotate/paseo

@@ -64,13 +64,15 @@ AGY 不需要 OpenCode。先全局安装包（`npm install -g @nxxxsooo/open-ann
 
 ### Paseo
 
-需要在 macOS 或 Linux 上运行 Paseo 0.19.0 或更新版本，并在守护进程上启用插件。从 npm 安装，包内已包含审阅器：
+需要在 macOS 或 Linux 上运行 Paseo 0.19.0 或更新版本，在守护进程上启用插件，且守护进程的 `PATH` 中有 npm。在 **Settings → Plugins** 的插件库中安装 Open Annotate，或运行：
 
 ```sh
-paseo plugin install npm:@nxxxsooo/open-annotate:paseo
+paseo plugin add nxxxsooo/open-annotate
 ```
 
-已通过 npm 安装的插件可用 `paseo plugin update open-annotate` 更新。本地开发时，在检出的仓库中运行 `npm run build:tui` 构建审阅器，再安装插件目录：
+[插件库条目](https://paseo.sh/plugins/nxxxsooo/open-annotate)安装的是审核过的版本。安装时会按 `paseo/package-lock.json` 中固定的 `@nxxxsooo/open-annotate` npm 版本获取审阅器。`paseo plugin update open-annotate` 会更新到下一个审核过的版本。如果想直接跟随 npm 发布，改为安装 `npm:@nxxxsooo/open-annotate:paseo`。
+
+本地开发时，在检出的仓库中运行 `npm run build:tui` 构建审阅器，再安装插件目录：
 
 ```sh
 paseo plugin install /absolute/path/to/open-annotate/paseo
