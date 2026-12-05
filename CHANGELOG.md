@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.25.0 — Mermaid diagram review
 
 - Review Mermaid flowcharts and sequence diagrams as terminal outlines or in a
   local browser preview. Targeted notes include the diagram number, node or
   edge label, and source line.
+- Press `D` to choose a diagram target, `M` to toggle source, or `B` to open
+  the preview. Other Mermaid diagram types support source-line comments.
 
 - The Paseo plugin carries its registry listing: a description, icon,
   screenshot, and English and Simplified Chinese overviews. A Git or registry
