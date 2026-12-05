@@ -274,6 +274,8 @@ export function createReviewCommand(context, options = {}) {
         PLANNOTATOR_DATA_DIR: data,
         PLANNOTATOR_FEEDBACK_HISTORY: "0",
         PLANNOTATOR_TUI_THEME: context.themeMode === "light" ? "light" : "dark",
+        ANNOTATE_MERMAID_TITLE: [source.filePath ?? snapshot, title].filter(Boolean).join(" · "),
+        ANNOTATE_MERMAID_BROWSER: options.browser ?? "Chrome",
       })
       if ((options.inheritTheme ?? context.options.inheritTheme) === true) {
         env = await prepareTheme({ binary, theme: context.theme, directory, env, signal: controller.signal })

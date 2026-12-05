@@ -123,6 +123,8 @@ Real 0.17.0 Ghostty recording (Dracula theme) on a synthetic document: select, r
 - `/annotate-pick` chooses from up to 30 recent replies and mid-turn progress updates.
 - `/annotate-selection` opens the message containing your last transcript selection, or reviews just the selected text when a selection spans messages.
 
+In replies and Markdown documents, Mermaid flowcharts and sequence diagrams appear as text outlines. On a diagram, press `D`, move with ↑/↓, and press `c` to comment on a node, edge, or message. Press `M` to toggle the original source or `B` to open a local browser preview of the diagrams. In Chrome, open the Annotate companion, choose the originating session, then click a shape, message, target-list entry, or source line. Feedback includes the diagram number, target, and snapshot line. For other Mermaid diagram types, comment on the source lines.
+
 ### Review text and config files
 
 ```text
@@ -148,7 +150,7 @@ Real 0.17.0 Ghostty recording (Dracula theme) on a synthetic document: select, r
 
 Open the Chrome side panel (`Alt+Shift+A`) on any page and choose an automatically registered OpenCode or AGY session, or start from OpenCode home to create an empty session without starting a model turn. Safari supports local notes and copying only.
 
-Plain `/annotate`, `/annotate-file`, `/annotate-pick`, `/annotate-selection`, and text or config paths use the TUI. The browser workflow accepts explicit URLs (`http:`, `https:`, `file:` HTML) and `.html`/`.htm` paths; HTML links or code fences in a reply do not change routing. See [Browser review](#browser-review-optional).
+Plain `/annotate`, `/annotate-file`, `/annotate-pick`, `/annotate-selection`, and text or config paths use the TUI. To start in the browser, pass an explicit URL (`http:`, `https:`, `file:` HTML) or a `.html`/`.htm` path. In the TUI, `B` opens the local Mermaid preview when the source contains a diagram. See [Browser review](#browser-review-optional).
 
 ## Command reference
 

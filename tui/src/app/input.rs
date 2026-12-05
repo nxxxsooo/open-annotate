@@ -2,7 +2,9 @@
 
 use anyhow::Result;
 use plannotator_tui_schema::Kind;
-use ratatui::crossterm::event::{Event, KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 use super::compose::ComposeAction;
 use super::menu::ReviewAction;
@@ -222,6 +224,9 @@ impl App {
             self.visual_key(key);
             return Ok(());
         }
+        if self.diagram_key(key)? {
+            return Ok(());
+        }
         // Roaming (`i`): the cursor moves with nothing selected yet, so `v` can start
         // anywhere. Other keys fall through to their block-mode meaning.
         if self.roam && self.selection.is_none() {
@@ -271,7 +276,11 @@ impl App {
                 if let (Some(block), Some(rendered)) =
                     (self.open.doc.blocks.get(self.selected), self.open.layout.blocks.get(self.selected))
                 {
-                    self.pending = Some(Pending { range: block.range.clone(), at: (rendered.first_row, 0) });
+                    self.pending = Some(Pending {
+                        range: block.range.clone(),
+                        at: (rendered.first_row, 0),
+                        diagram: None,
+                    });
                     self.act(Tool::Mark(Kind::Comment))?;
                 }
             }
@@ -286,6 +295,84 @@ impl App {
             _ => {}
         }
         Ok(())
+    }
+
+    fn diagram_key(&mut self, key: KeyEvent) -> Result<bool> {
+        let diagrams = || self.open.doc.blocks.iter().filter_map(|b| b.diagram.as_ref());
+        if diagrams().next().is_none() || self.pending.is_some() {
+            return Ok(false);
+        }
+        let selected = self.open.doc.blocks.get(self.selected).and_then(|block| block.diagram.as_ref());
+        if matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT) {
+            match key.code {
+                KeyCode::Char('B') => {
+                    let title = std::env::var("ANNOTATE_MERMAID_TITLE")
+                        .unwrap_or_else(|_| self.open.source.name.clone());
+                    let result = crate::mermaid::preview(&title, diagrams());
+                    self.status = Some(match result {
+                        Ok(message) => message,
+                        Err(error) => format!("Could not open Mermaid preview: {error:#}"),
+                    });
+                    return Ok(true);
+                }
+                KeyCode::Char('M') => {
+                    self.open.diagram_source = !self.open.diagram_source;
+                    self.open.layout = crate::layout::DocLayout::with_diagram_source(
+                        &self.open.doc,
+                        self.open.layout.width,
+                        self.open.diagram_source,
+                    );
+                    self.select_block(self.selected);
+                    self.status = None;
+                    return Ok(true);
+                }
+                _ => {}
+            }
+        }
+        let Some(diagram) =
+            selected.filter(|diagram| !diagram.targets.is_empty() && !self.open.diagram_source)
+        else {
+            return Ok(false);
+        };
+        if key.code == KeyCode::Char('D') && matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
+        {
+            self.clear_selection();
+            self.roam = false;
+            self.select_diagram_target(0);
+            return Ok(true);
+        }
+        let Some(index) = self.diagram_target else { return Ok(false) };
+        match self.keys.action(&key, keys::DOCUMENT) {
+            Some(Action::Up) => self.select_diagram_target(index.saturating_sub(1)),
+            Some(Action::Down) => self.select_diagram_target((index + 1).min(diagram.targets.len() - 1)),
+            Some(Action::Back) => {
+                self.clear_selection();
+                self.status = None;
+            }
+            Some(Action::Confirm | Action::Comment) => {
+                if let Some(target) = diagram.targets.get(index).cloned() {
+                    self.pending =
+                        Some(Pending { range: target.range.clone(), at: self.cursor, diagram: Some(target) });
+                    self.act(Tool::Mark(Kind::Comment))?;
+                }
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    pub(super) fn select_diagram_target(&mut self, index: usize) {
+        if let Some(row) = self.open.layout.blocks.get(self.selected).and_then(|b| b.target_rows.get(index)) {
+            self.diagram_target = Some(index);
+            self.cursor = (*row, 0);
+            self.ensure_cursor_visible();
+            self.status = Some(format!(
+                "Mermaid target {} · ↑/↓ choose · {} comment · {} exit",
+                index + 1,
+                self.keys.hint(Action::Comment),
+                self.keys.hint(Action::Back)
+            ));
+        }
     }
 
     /// Keys while a keyboard selection is being extended.
@@ -419,7 +506,13 @@ impl App {
                 if !body.is_empty()
                     && let Some(pending) = self.pending.take()
                 {
-                    self.annotate(pending.range, Kind::Comment, body)?;
+                    if let Some(target) = pending.diagram {
+                        self.open.store.add_diagram(&self.open.doc, &target, body)?;
+                        self.mark_unsent();
+                        self.sync_tree_counts();
+                    } else {
+                        self.annotate(pending.range, Kind::Comment, body)?;
+                    }
                     self.status = Some("comment saved".into());
                 }
                 self.clear_selection();
@@ -471,6 +564,14 @@ impl App {
                 self.last_click = Some((now, mouse.column, mouse.row));
                 let Some(pos) = self.doc_position(mouse.column, mouse.row, false) else { return Ok(()) };
                 self.focus = Focus::Document;
+                if let Some(block) = self.open.layout.block_at_row(pos.0)
+                    && let Some(index) = self.open.layout.blocks.get(block).and_then(|b| b.target_at(pos.0))
+                {
+                    self.select_block(block);
+                    self.select_diagram_target(index);
+                    return Ok(());
+                }
+                self.diagram_target = None;
                 if double
                     && let Some(block) = self.open.layout.block_at_row(pos.0)
                     && let Some(range) = self.open.doc.blocks.get(block).map(|b| b.range.clone())
@@ -480,7 +581,7 @@ impl App {
                     self.selection = None;
                     self.cursor = pos;
                     self.status = None;
-                    self.pending = Some(Pending { range, at: pos });
+                    self.pending = Some(Pending { range, at: pos, diagram: None });
                     return Ok(());
                 }
                 if let Some(block) = self.open.layout.block_at_row(pos.0) {
@@ -605,6 +706,6 @@ impl App {
             self.selected = block;
         }
         self.status = None;
-        self.pending = Some(Pending { range, at: a });
+        self.pending = Some(Pending { range, at: a, diagram: None });
     }
 }

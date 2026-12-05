@@ -25,7 +25,7 @@ export default Plugin.define({
       context.ui.toast.show({ title: "Annotate", message: `Browser auto-setup failed: ${error.message}. Run npm run install:bridge to repair it.`, variant: "error", duration: 15000 })
     })
     const inputSource = createInputSource(context.options.inputSource)
-    const review = createReviewCommand(context, { inputSource, web: { autoRegister: true, browser: options.browser } })
+    const review = createReviewCommand(context, { inputSource, browser: options.browser, web: { autoRegister: true, browser: options.browser } })
     restartAutoReview = () => {
       stopAutoReview()
       stopAutoReview = createAutoReview(context, review)

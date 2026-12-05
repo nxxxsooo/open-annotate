@@ -13,6 +13,7 @@ mod herdr;
 mod keys;
 mod last;
 mod layout;
+mod mermaid;
 mod srcmap;
 mod store;
 mod theme;
