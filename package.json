@@ -19,6 +19,7 @@
     "check:tui": "cargo fmt --manifest-path tui/Cargo.toml --all --check && cargo clippy --manifest-path tui/Cargo.toml --workspace --all-targets --locked -- -D warnings && cargo test --manifest-path tui/Cargo.toml --workspace --locked",
     "test": "node --test *.test.mjs bridge/*.test.mjs agy/*.test.mjs scripts/*.test.mjs paseo/test/*.test.ts",
     "test:browser": "node tests/browser.mjs",
+    "test:mermaid-browser": "node tests/mermaid-browser.mjs",
     "install:bridge": "node scripts/install-bridge.mjs",
     "test:smoke": "python3 smoke.py",
     "check": "node scripts/verify-tui.mjs && node --check review.mjs && npm test && npm pack --dry-run",
@@ -63,6 +64,8 @@
     "scripts/build-safari.mjs",
     "scripts/install-safari.mjs",
     "scripts/browser-target.mjs",
+    "scripts/mermaid-preview.mjs",
+    "scripts/mermaid-preview-page.js",
     "scripts/chrome-companion.mjs",
     "scripts/verify-tui.mjs",
     "scripts/migrate-page-context.mjs",
@@ -121,5 +124,8 @@
   },
   "devDependencies": {
     "puppeteer-core": "25.19.0"
+  },
+  "dependencies": {
+    "mermaid": "12.4.1"
   }
 }

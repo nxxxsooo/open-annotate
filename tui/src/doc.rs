@@ -7,7 +7,9 @@
 
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+
+use crate::mermaid::Diagram;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BlockKind {
@@ -36,6 +38,7 @@ impl BlockKind {
 pub(crate) struct Block {
     pub(crate) range: Range<usize>,
     pub(crate) kind: BlockKind,
+    pub(crate) diagram: Option<Diagram>,
 }
 
 #[derive(Debug)]
@@ -62,6 +65,11 @@ fn parse_options() -> Options {
 impl Document {
     pub(crate) fn parse(source: String) -> Self {
         let blocks = split_blocks(&source);
+        let blocks = if source.as_bytes().windows(7).any(|text| text.eq_ignore_ascii_case(b"mermaid")) {
+            diagram_blocks(&source, blocks)
+        } else {
+            blocks
+        };
         Self { source, blocks }
     }
 
@@ -73,6 +81,81 @@ impl Document {
     /// The block whose range contains `offset`.
     pub(crate) fn block_containing(&self, offset: usize) -> Option<usize> {
         self.blocks.iter().position(|b| b.range.contains(&offset))
+    }
+}
+
+/// Capture Mermaid fences even inside Markdown containers, using the parser's
+/// text events to exclude the list/blockquote prefix and track actual byte offsets.
+fn diagram_blocks(source: &str, blocks: Vec<Block>) -> Vec<Block> {
+    let line_starts: Vec<_> =
+        std::iter::once(0).chain(source.match_indices('\n').map(|(at, _)| at + 1)).collect();
+    let mut fences = Vec::new();
+    let mut current: Option<(Range<usize>, String, Vec<usize>)> = None;
+    for (event, range) in Parser::new_ext(source, parse_options()).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))
+                if info
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|lang| lang.eq_ignore_ascii_case("mermaid")) =>
+            {
+                current = Some((range, String::new(), Vec::new()));
+            }
+            Event::Text(text) if current.is_some() => {
+                let Some((_, body, offsets)) = &mut current else { continue };
+                let mut start = range.start;
+                for part in text.split_inclusive('\n') {
+                    if body.is_empty() || body.ends_with('\n') {
+                        offsets.push(start);
+                    }
+                    body.push_str(part);
+                    start += part.len();
+                }
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                if let Some((range, body, offsets)) = current.take() {
+                    let line = line_starts.partition_point(|start| *start <= range.start) + 1;
+                    let diagram = Diagram::parse(fences.len() + 1, line, offsets, body);
+                    fences.push(Block { range, kind: BlockKind::CodeBlock, diagram: Some(diagram) });
+                }
+            }
+            _ => {}
+        }
+    }
+    if fences.is_empty() {
+        return blocks;
+    }
+    let mut result = Vec::new();
+    let mut fences = fences.into_iter().peekable();
+    for block in blocks {
+        let mut start = block.range.start;
+        while fences.peek().is_some_and(|fence| fence.range.start < block.range.end) {
+            let Some(mut fence) = fences.next() else { break };
+            let opening_line = line_starts
+                .get(line_starts.partition_point(|start| *start <= fence.range.start).saturating_sub(1))
+                .copied()
+                .unwrap_or(fence.range.start);
+            push_fragment(&mut result, source, start..opening_line, block.kind);
+            fence.range.end = fence.range.end.min(block.range.end);
+            start = fence.range.end;
+            result.push(fence);
+        }
+        if start == block.range.start {
+            result.push(block);
+        } else {
+            push_fragment(&mut result, source, start..block.range.end, block.kind);
+        }
+    }
+    result
+}
+
+fn push_fragment(result: &mut Vec<Block>, source: &str, range: Range<usize>, kind: BlockKind) {
+    if let Some(text) = source.get(range.clone()) {
+        let body = text.trim_matches(['\r', '\n']);
+        if !body.trim().is_empty() {
+            let start = range.start + text.len() - text.trim_start_matches(['\r', '\n']).len();
+            result.push(Block { range: start..start + body.len(), kind, diagram: None });
+        }
     }
 }
 
@@ -109,12 +192,12 @@ fn split_blocks(source: &str) -> Vec<Block> {
                 if depth == 0
                     && let Some((start, kind)) = open.take()
                 {
-                    blocks.push(Block { range: start..range.end, kind });
+                    blocks.push(Block { range: start..range.end, kind, diagram: None });
                 }
             }
-            Event::Rule if depth == 0 => blocks.push(Block { range, kind: BlockKind::Rule }),
+            Event::Rule if depth == 0 => blocks.push(Block { range, kind: BlockKind::Rule, diagram: None }),
             // Any other depth-zero leaf (rare: stray html/text) becomes its own block.
-            _ if depth == 0 => blocks.push(Block { range, kind: BlockKind::Other }),
+            _ if depth == 0 => blocks.push(Block { range, kind: BlockKind::Other, diagram: None }),
             _ => {}
         }
     }
@@ -159,5 +242,23 @@ mod tests {
         let doc = Document::parse("---\ntitle: X\n---\n\n- a\n  - nested\n- b\n".to_owned());
         assert_eq!(doc.blocks.len(), 1);
         assert_eq!(doc.blocks.first().map(|b| b.kind), Some(BlockKind::List));
+    }
+
+    #[test]
+    fn mermaid_fences_inside_markdown_containers_keep_snapshot_lines_and_ranges() {
+        let source = "> Before\r\n> ```mermaid\r\n> flowchart LR\r\n>   A[API] --> B\r\n> ```\r\n> After\r\n\r\n\
+            ~~~Mermaid\r\nsequenceDiagram\r\nA->>B: Next\r\n~~~\r\n";
+        let document = Document::parse(source.into());
+        let diagrams: Vec<_> = document.blocks.iter().filter_map(|block| block.diagram.as_ref()).collect();
+        assert_eq!(diagrams.iter().map(|diagram| diagram.block).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(
+            diagrams.first().map(|diagram| diagram.source.as_str()),
+            Some("flowchart LR\n  A[API] --> B\n")
+        );
+        let target = diagrams.first().and_then(|diagram| diagram.targets.first());
+        assert_eq!(target.map(|target| target.line), Some(4));
+        assert_eq!(target.and_then(|target| source.get(target.range.clone())), Some("A[API]"));
+        assert_eq!(document.block_text(0), "> Before");
+        assert_eq!(document.block_text(2), "> After");
     }
 }

@@ -1,6 +1,6 @@
 (() => {
   if (globalThis.__opencodeAnnotate === true) throw new Error("Refresh this page once to update annotation tools. Saved notes will remain.")
-  if (globalThis.__opencodeAnnotate?.version === 13) return
+  if (globalThis.__opencodeAnnotate?.version === 14) return
   globalThis.__opencodeAnnotate?.dispose()
   if (!["text/html", "application/xhtml+xml"].includes(document.contentType)) throw new Error("Only HTML pages are supported")
   const listeners = new AbortController()
@@ -276,7 +276,7 @@
   on(document, "pointerover", hover, { capture: true })
   on(document, "pointerdown", event => { if (mode === "element") { event.preventDefault(); event.stopImmediatePropagation() } }, { capture: true })
   on(document, "click", event => {
-    if (mode !== "element") return
+    if (mode !== "element" && (mode || !AnnotateInspector.mermaidElement(event.target))) return
     if (event.target.localName === "frameset") return
     if (["iframe", "frame"].includes(event.target.localName)) {
       try { if (event.target.contentDocument) { box.remove(); return } } catch { /* inaccessible frame: explain below */ }
@@ -286,7 +286,15 @@
     setMode(null, false)
     try { send(AnnotateInspector.capture(event.target)) } catch (error) { send(null, error.message) }
   }, { capture: true })
-  on(document, "keydown", event => { if (mode === "element" && event.key === "Escape") setMode(null) })
+  on(document, "keydown", event => {
+    if (mode === "element" && event.key === "Escape") setMode(null)
+    if (mode === "area" || !["Enter", " "].includes(event.key)) return
+    const target = AnnotateInspector.mermaidElement(event.target)
+    if (!target || target.matches("button")) return // Native buttons dispatch a click.
+    event.preventDefault()
+    setMode(null, false)
+    try { send(AnnotateInspector.capture(target)) } catch (error) { send(null, error.message) }
+  })
   const onMessage = (message, _sender, respond) => {
     if (message.action === "annotate-ping") { respond({ ok: true }); return }
     if (message.action === "pick") { setMode(message.mode, false); respond({ ok: true, mode }) }
@@ -495,6 +503,6 @@
     try { chrome.runtime.onMessage.removeListener(onMessage) } catch { /* previous extension context may already be invalidated */ }
     delete globalThis.__opencodeAnnotate
   }
-  globalThis.__opencodeAnnotate = { dispose, version: 13 }
+  globalThis.__opencodeAnnotate = { dispose, version: 14 }
   send(null, null, true, true)
 })();

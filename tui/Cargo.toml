@@ -31,6 +31,7 @@ unicode-segmentation = "1"
 unicode-width.workspace = true
 time = { version = "0.3", features = ["formatting", "parsing", "local-offset"] }
 pulldown-cmark = { version = "0.13.4", default-features = false }
+regex = "1"
 ratatui = "0.30"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tui-markdown = { version = "0.3.9", default-features = false }

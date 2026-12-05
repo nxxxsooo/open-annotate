@@ -1,4 +1,4 @@
-import { PROTOCOL, areaLabel, markdown, validateReview } from "./protocol.mjs"
+import { PROTOCOL, areaLabel, markdown, mermaidLabel, validateReview } from "./protocol.mjs"
 import { panelPolling, panelWindowID } from "./env.mjs"
 
 const $ = id => document.getElementById(id)
@@ -95,7 +95,11 @@ function dirty(m = model) {
 }
 const validDraft = () => !!model?.value?.comment.trim() && dirty()
 const anchorIdentity = anchor => anchor ? JSON.stringify([anchor.frame, anchor.type, anchor.type === "area" ? anchor.rect : anchor.selector, anchor.quote, anchor.prefix, anchor.suffix]) : ""
-const targetLabel = anchor => anchor.type === "area" ? `${areaLabel(anchor)}${anchor.quote ? `: ${anchor.quote}` : ""}` : anchor.quote
+function targetLabel(anchor) {
+  if (anchor.mermaid) return mermaidLabel(anchor.mermaid)
+  if (anchor.type === "area") return `${areaLabel(anchor)}${anchor.quote ? `: ${anchor.quote}` : ""}`
+  return anchor.quote
+}
 function areaDraft() {
   const value = model?.value
   if (value?.anchor.type !== "area" || value.editing) return null

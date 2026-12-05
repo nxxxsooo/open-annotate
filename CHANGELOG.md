@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Review Mermaid flowcharts and sequence diagrams as terminal outlines or in a
+  local browser preview. Targeted notes include the diagram number, node or
+  edge label, and source line.
+
 - The Paseo plugin carries its registry listing: a description, icon,
   screenshot, and English and Simplified Chinese overviews. A Git or registry
   installation fetches the reviewer from the `@nxxxsooo/open-annotate` npm

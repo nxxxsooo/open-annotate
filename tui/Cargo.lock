@@ -47,6 +47,7 @@ dependencies = [
  "plannotator-tui-schema",
  "pulldown-cmark",
  "ratatui",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

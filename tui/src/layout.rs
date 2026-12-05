@@ -62,6 +62,8 @@ pub(crate) struct RenderedBlock {
     pub(crate) rows: Vec<Row>,
     /// First screen row of this block in document coordinates.
     pub(crate) first_row: usize,
+    outline: bool,
+    pub(crate) target_rows: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -69,6 +71,12 @@ pub(crate) struct DocLayout {
     pub(crate) width: usize,
     pub(crate) blocks: Vec<RenderedBlock>,
     pub(crate) total_rows: usize,
+}
+
+impl RenderedBlock {
+    pub(crate) fn target_at(&self, row: usize) -> Option<usize> {
+        self.target_rows.partition_point(|first| *first <= row).checked_sub(1)
+    }
 }
 
 fn render_block(doc: &Document, index: usize) -> (Text<'static>, Vec<LineOffsets>) {
@@ -245,13 +253,51 @@ fn own(text: Text<'_>) -> Text<'static> {
 impl DocLayout {
     /// Render every block once (the expensive part) and lay out for `width`.
     pub(crate) fn build(doc: &Document, width: usize) -> Self {
+        Self::with_diagram_source(doc, width, false)
+    }
+
+    pub(crate) fn with_diagram_source(doc: &Document, width: usize, show_source: bool) -> Self {
         let blocks = doc
             .blocks
             .iter()
             .enumerate()
             .map(|(i, block)| {
-                let (text, offsets) = render_block(doc, i);
-                RenderedBlock { text, offsets, kind: block.kind, rows: Vec::new(), first_row: 0 }
+                let outline = block.diagram.as_ref().is_some_and(|d| !show_source && !d.targets.is_empty());
+                let (text, offsets) = if let Some(diagram) = block.diagram.as_ref().filter(|_| outline) {
+                    let head = format!("Mermaid {} · {}", diagram.block, diagram.title());
+                    let mut offsets = vec![vec![Some(block.range.start); head.chars().count()]];
+                    let mut lines = vec![Line::styled(head, Style::new().fg(palette().subheading))];
+                    let mut message = 0;
+                    for (index, target) in diagram.targets.iter().enumerate() {
+                        if let Some(row) = diagram.outline(index, &mut message) {
+                            offsets.push(vec![Some(target.range.start); row.chars().count()]);
+                            lines.push(Line::from(row));
+                        }
+                    }
+                    (Text::from(lines), offsets)
+                } else if let Some(diagram) = &block.diagram {
+                    let (lines, offsets): (Vec<_>, Vec<_>) = diagram
+                        .source
+                        .lines()
+                        .zip(&diagram.offsets)
+                        .map(|(line, start)| {
+                            let offsets = line.char_indices().map(|(pos, _)| Some(start + pos)).collect();
+                            (Line::styled(line.to_owned(), Styles.code()), offsets)
+                        })
+                        .unzip();
+                    (Text::from(lines), offsets)
+                } else {
+                    render_block(doc, i)
+                };
+                RenderedBlock {
+                    text,
+                    offsets,
+                    kind: block.kind,
+                    rows: Vec::new(),
+                    first_row: 0,
+                    outline,
+                    target_rows: Vec::new(),
+                }
             })
             .collect();
         let mut layout = Self { width: 0, blocks, total_rows: 0 };
@@ -267,7 +313,17 @@ impl DocLayout {
         for block in &mut self.blocks {
             block.first_row = row;
             let lines = || block.text.lines.iter().zip(&block.offsets);
-            block.rows = if block.kind == BlockKind::Table {
+            block.rows = if block.outline {
+                block.target_rows.clear();
+                let mut rows = Vec::new();
+                for (index, (line, offsets)) in lines().enumerate() {
+                    if index > 0 {
+                        block.target_rows.push(row + rows.len());
+                    }
+                    rows.extend(wrap_columns(line, offsets, width));
+                }
+                rows
+            } else if block.kind == BlockKind::Table {
                 wrap_table(&block.text.lines, &block.offsets, width)
             } else if block.kind.preserves_columns() {
                 lines().flat_map(|(l, o)| wrap_columns(l, o, width)).collect()

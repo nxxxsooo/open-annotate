@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use plannotator_tui_schema::{Annotation, Kind};
+use serde::Deserialize;
 
 /// One annotation placed in the document, as the exporter needs it.
 pub(crate) struct Entry<'a> {
@@ -32,6 +33,15 @@ pub(crate) fn feedback(name: &str, entries: &[Entry<'_>]) -> String {
             None => String::new(),
         };
         let _ = writeln!(out, "## Annotation {}{line_label}", i + 1);
+        if let Some(target) = entry
+            .annotation
+            .anchor
+            .other
+            .get("mermaid")
+            .and_then(|value| crate::mermaid::Target::deserialize(value).ok())
+        {
+            let _ = writeln!(out, "{}", target.feedback());
+        }
         let body = entry.annotation.body.trim();
         match entry.annotation.anchor.kind() {
             Kind::Delete => {

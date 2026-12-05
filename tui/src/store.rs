@@ -214,13 +214,33 @@ impl Store {
         kind: Kind,
         body: String,
     ) -> Result<()> {
+        let anchor = Self::source_anchor(doc, &range, rendered, kind);
+        self.save_annotation(range, anchor, body)
+    }
+
+    pub(crate) fn add_diagram(
+        &mut self,
+        doc: &Document,
+        target: &crate::mermaid::Target,
+        body: String,
+    ) -> Result<()> {
+        let range = target.range.clone();
+        let mut anchor = Self::source_anchor(doc, &range, target.identity(), Kind::Comment);
+        anchor.other.insert("mermaid".into(), serde_json::to_value(target)?);
+        self.save_annotation(range, anchor, body)
+    }
+
+    fn source_anchor(doc: &Document, range: &Range<usize>, rendered: String, kind: Kind) -> Anchor {
         let block = doc.block_containing(range.start);
         let source_range = plannotator_tui_schema::SourceRange {
             start: range.start,
             end: range.end,
             version: plannotator_tui_schema::blob_sha(doc.source.as_bytes()),
         };
-        let anchor = Anchor::new(rendered, &doc.source, source_range, kind, block);
+        Anchor::new(rendered, &doc.source, source_range, kind, block)
+    }
+
+    fn save_annotation(&mut self, range: Range<usize>, anchor: Anchor, body: String) -> Result<()> {
         let now = timestamp()?;
         self.annotations.push(Annotation {
             id: local_id(),

@@ -83,8 +83,17 @@ impl App {
 
         if self.open.layout.width != usize::from(doc.width) {
             self.open.layout.reflow(usize::from(doc.width));
+            let target = self.diagram_target;
+            let pending = self.pending.take().filter(|p| p.diagram.is_some());
             self.clear_selection();
             self.scroll_by(0);
+            if let Some(target) = target {
+                self.select_diagram_target(target);
+                self.pending = pending.map(|mut p| {
+                    p.at = self.cursor;
+                    p
+                });
+            }
         }
 
         self.draw_header(frame, header);
@@ -173,6 +182,13 @@ impl App {
             let row_index = self.scroll + usize::from(y);
             let Some(block) = self.open.layout.block_at_row(row_index) else { continue };
             let Some(row) = self.open.layout.row(row_index) else { continue };
+            let target = self
+                .open
+                .layout
+                .blocks
+                .get(block)
+                .and_then(|b| b.target_at(row_index))
+                .and_then(|index| self.open.doc.blocks.get(block)?.diagram.as_ref()?.targets.get(index));
             let screen_y = doc.y + y;
             buf.set_line(doc.x, screen_y, &row.line, doc.width);
 
@@ -188,7 +204,10 @@ impl App {
                 let Some(offset) = cell else { continue };
                 let kind = placed
                     .iter()
-                    .filter(|p| p.range.contains(offset))
+                    .filter(|p| match (target, p.annotation.anchor.other.get("mermaid")) {
+                        (Some(target), Some(_)) => *p.range == target.range,
+                        _ => p.range.contains(offset),
+                    })
                     .map(crate::store::Placed::kind)
                     .max_by_key(|&k| priority(k));
                 let Some(kind) = kind else { continue };
@@ -212,6 +231,12 @@ impl App {
                 }
             }
 
+            if doc_focused && self.diagram_target.is_some() && row_index == self.cursor.0 {
+                buf.set_style(
+                    Rect { x: doc.x, y: screen_y, width: doc.width, height: 1 },
+                    palette().selection,
+                );
+            }
             // Keyboard cursor, visible while roaming or selecting with the keyboard.
             if doc_focused
                 && (self.roam || self.selection.is_some_and(|s| s.dragging))
@@ -530,6 +555,10 @@ impl App {
         // The status leads: it is the transient half of the line, and the name and counters
         // it pushes right are on screen for the whole session anyway.
         let mut parts: Vec<String> = self.status.iter().cloned().collect();
+        let has_diagram = self.open.doc.blocks.iter().any(|b| b.diagram.is_some());
+        if has_diagram && self.status.is_none() {
+            parts.push("Mermaid: B open in browser · M source · D targets".into());
+        }
         parts.extend([
             self.open.source.name.clone(),
             format!(
@@ -619,7 +648,8 @@ impl App {
         let help = if help.is_empty() { String::new() } else { format!("{} ", help.join(" · ")) };
         // The status must stay readable at any width, so the key help yields columns to it
         // (and is clipped) rather than the other way round.
-        let status_width = self.status.as_ref().map_or(0, |s| s.width() + 1) as u16;
+        let status_width =
+            self.status.as_ref().map_or(if has_diagram { 49 } else { 0 }, |s| s.width() + 1) as u16;
         let help_width = (help.width() as u16).min(area.width.saturating_sub(status_width.max(10)));
         let [left_area, right_area] =
             Layout::horizontal([Constraint::Min(10), Constraint::Length(help_width)]).areas(area);

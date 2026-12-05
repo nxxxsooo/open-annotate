@@ -20,6 +20,7 @@ jobs:
           node-version: "24"
       - run: npm ci
       - run: npm run test:browser
+      - run: npm run test:mermaid-browser
   check:
     needs: [native, safari]
     runs-on: ubuntu-22.04

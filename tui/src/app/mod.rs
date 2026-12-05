@@ -134,6 +134,7 @@ struct Pending {
     range: Range<usize>,
     /// Document (row, col) where the selection starts; anchors the toolbar and compose box.
     at: (usize, usize),
+    diagram: Option<crate::mermaid::Target>,
 }
 
 /// Everything about the open document; swapped wholesale when the tree switches files.
@@ -143,6 +144,7 @@ struct Open {
     doc: Document,
     layout: DocLayout,
     store: Store,
+    diagram_source: bool,
 }
 
 impl Open {
@@ -155,7 +157,7 @@ impl Open {
             }
             _ => Store::transient(),
         };
-        Ok(Self { source, doc, layout, store })
+        Ok(Self { source, doc, layout, store, diagram_source: false })
     }
 }
 
@@ -189,6 +191,7 @@ pub(crate) struct App {
     focus: Focus,
     scroll: usize,
     selected: usize,
+    diagram_target: Option<usize>,
     selection: Option<Selection>,
     pending: Option<Pending>,
     /// Keyboard cursor for visual selection, in document (row, col).
@@ -304,6 +307,7 @@ impl App {
             last_click: None,
             geometry: Geometry::default(),
             status: None,
+            diagram_target: None,
             frame_ms: 0.0,
             frame_max_ms: 0.0,
             clipboard: false,
@@ -534,6 +538,7 @@ impl App {
     fn clear_selection(&mut self) {
         self.selection = None;
         self.pending = None;
+        self.diagram_target = None;
     }
 
     /// A selection starting at `at`, held to the table cell there if there is one.
@@ -653,7 +658,8 @@ impl App {
         let path = path.clone();
         self.open.source = read_file(&path)?;
         self.open.doc = Document::parse(self.open.source.content.clone());
-        self.open.layout = DocLayout::build(&self.open.doc, self.open.layout.width);
+        self.open.layout =
+            DocLayout::with_diagram_source(&self.open.doc, self.open.layout.width, self.open.diagram_source);
         self.open.store =
             Store::load(&Location::for_file(&self.data_dir, &self.project, &path), &self.open.doc)?;
         self.refresh_review_counts();

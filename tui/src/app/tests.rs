@@ -1137,6 +1137,35 @@ fn keys(app: &mut App, codes: &[KeyCode]) {
     }
 }
 
+#[test]
+fn mermaid_outline_selection_and_raw_toggle_keep_numbered_source_feedback() {
+    let markdown = "# Reply\n\n```mermaid\nflowchart LR\n  A[API] -->|Read| B[Store]\n```\n\n\
+        ```mermaid\nsequenceDiagram\n  participant API as Public API\n  API->>DB: fetch\n  DB-->>API: reply\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "reply.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    let screen = draw_sized(&mut app, 120, 25).join("\n");
+    assert!(screen.contains("A → B: Read") && screen.contains("1. API → DB: fetch"));
+    assert!(screen.contains("B open in browser") && !screen.contains("-->|"));
+
+    keys(
+        &mut app,
+        &[KeyCode::Down, KeyCode::Char('D'), KeyCode::Char('c'), KeyCode::Char('N'), KeyCode::Enter],
+    );
+    keys(
+        &mut app,
+        &[KeyCode::Char('D'), KeyCode::Down, KeyCode::Char('c'), KeyCode::Char('E'), KeyCode::Enter],
+    );
+    let feedback = app.feedback();
+    assert!(feedback.contains("## Annotation 1 (line 5)\nMermaid block 1 · node A (“API”) · source line 5"));
+    assert!(
+        feedback.contains("## Annotation 2 (line 5)\nMermaid block 1 · edge A → B (“Read”) · source line 5")
+    );
+    app.handle_event(&key(KeyCode::Char('M'), KeyModifiers::SHIFT)).expect("toggle source");
+    let raw = draw_sized(&mut app, 120, 25).join("\n");
+    assert!(raw.contains("A[API] -->|Read| B[Store]"));
+    assert_eq!(feedback, app.feedback());
+}
+
 /// Annotate the newest reply, then open the middle one from the picker.
 fn note_newest_then_open_middle(app: &mut App) {
     keys(app, &[KeyCode::Esc]);

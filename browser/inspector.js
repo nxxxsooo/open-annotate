@@ -38,6 +38,9 @@
     return parts.join(", ")
   }
   function selector(element) {
+    if (element.dataset?.mermaidTarget && mermaidElement(element) === element) {
+      return `[data-mermaid-target="${CSS.escape(element.dataset.mermaidTarget)}"]`
+    }
     const document = element.ownerDocument
     const parts = []
     for (let node = element; node?.nodeType === 1; node = node.parentElement) {
@@ -48,6 +51,11 @@
     const result = parts.join(" > ")
     if (document.querySelectorAll(result).length !== 1) throw new Error("Element cannot be uniquely located")
     return result
+  }
+  function mermaidElement(element) {
+    if (location.protocol === "file:" && document.documentElement.hasAttribute("data-open-annotate-mermaid")) {
+      return element?.closest("[data-mermaid-anchor]")
+    }
   }
   const editable = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])'
   const excluded = `${editable},script,style,noscript,template,[hidden],[aria-hidden="true"]`
@@ -60,8 +68,8 @@
     if (["canvas", "embed", "object"].includes(element.localName)) throw new Error("This content type is unsupported")
   }
   function pickTarget(target) {
-    let element = target
-    if (target?.closest("[aria-hidden=true]")) element = target.closest('button,a,[role="button"]') || target.parentElement
+    let element = mermaidElement(target) || target
+    if (element === target && target?.closest("[aria-hidden=true]")) element = target.closest('button,a,[role="button"]') || target.parentElement
     if (!element) throw new Error("Choose a visible page element")
     element = element.closest(editable) || element
     validateTarget(element)
@@ -177,7 +185,9 @@
     }
     if (quote.length > 4000) throw new Error("Choose at most 4000 characters")
     const rect = (range || element).getBoundingClientRect()
+    const target = !range && mermaidElement(element)
     return { type: range ? "text" : "element", quote, prefix, suffix, selector: selector(element), fullPath: selector(element),
+      ...(target && { mermaid: JSON.parse(target.dataset.mermaidAnchor) }),
       element: name, styles: getComputedSnapshot(element), accessibility: getA11yInfo(element),
       rect: Object.fromEntries(["x", "y", "width", "height"].map(key => [key, Math.round(rect[key])])),
       viewport: { width: innerWidth, height: innerHeight, scrollX, scrollY } }
@@ -255,5 +265,5 @@
     }
     return selectors.length ? { selectors, url: location.href } : null
   }
-  globalThis.AnnotateInspector = { capture, captureArea, pickTarget, phraseRanges, text: elementText, frame }
+  globalThis.AnnotateInspector = { capture, captureArea, mermaidElement, pickTarget, phraseRanges, text: elementText, frame }
 })();

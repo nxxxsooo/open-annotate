@@ -129,6 +129,8 @@ Safari 扩展需用 Xcode 从源码构建（`npm run build:safari`、`npm run in
 - `/annotate-pick` 可从最多 30 条近期回复和轮次中途的进度更新里挑选。
 - `/annotate-selection` 打开包含上次转录文本选区的消息；选区跨越多条消息时，只审阅选中的文本。
 
+回复和 Markdown 文档中的 Mermaid 流程图和时序图会显示为文本大纲。选中图表后，按 `D`，用 ↑/↓ 选中节点、连线或消息，再按 `c` 批注。按 `M` 切换原始源码，按 `B` 在浏览器中打开本地预览。在 Chrome 中打开 Annotate 扩展、选择原会话，再点击图形、消息、目标列表项或源码行。反馈附带图表编号、目标和快照行号。其他 Mermaid 图表可逐行批注源码。
+
 ### 审阅文本与配置文件
 
 ```text
@@ -154,7 +156,7 @@ Safari 扩展需用 Xcode 从源码构建（`npm run build:safari`、`npm run in
 
 在任意网页打开 Chrome 侧边栏（`Alt+Shift+A`），选一个自动注册好的 OpenCode 或 AGY 会话；也可以从 OpenCode 首页直接新建空会话，不会启动模型轮次。Safari 只支持本地记录批注和复制。
 
-不带参数的 `/annotate`、`/annotate-file`、`/annotate-pick`、`/annotate-selection`，以及文本或配置文件路径都走 TUI。浏览器工作流只接收显式 URL（`http:`、`https:`、`file:` HTML）以及 `.html`/`.htm` 路径；回复正文里的 HTML 链接或代码块不会改变分流。详见[浏览器审阅](#browser-review-optional)。
+不带参数的 `/annotate`、`/annotate-file`、`/annotate-pick`、`/annotate-selection`，以及文本或配置文件路径都走 TUI。要直接在浏览器中审阅，可传入显式 URL（`http:`、`https:`、`file:` HTML）或 `.html`／`.htm` 路径。TUI 中的内容包含 Mermaid 图表时，可按 `B` 打开本地预览。详见[浏览器审阅](#browser-review-optional)。
 
 ## 命令参考
 
