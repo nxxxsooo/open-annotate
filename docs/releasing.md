@@ -1,5 +1,14 @@
 # Releasing
 
+## 0.25.0 — Mermaid diagram review — 2026-12-05
+
+| Surface | Verified state |
+|---|---|
+| Source | [Mermaid PR #33](https://github.com/nxxxsooo/open-annotate/pull/33) and [release PR #34](https://github.com/nxxxsooo/open-annotate/pull/34) merged. The release is tagged `v0.25.0` at `2a9903becab3f946f5ad4694907e15a8c7eef73d`. Browser protocol is 12. |
+| Checks | The [merged-commit CI run](https://github.com/nxxxsooo/open-annotate/actions/runs/47522964444) passed all five native builds, Safari, and Chrome, including fixture delivery of Mermaid node, edge, message, and source-line notes. The full OpenCode 2.4.4 smoke suite stops at the home-session model variant assertion, which also fails on the unchanged base. |
+| Publish | [Trusted Publishing run 47523443642](https://github.com/nxxxsooo/open-annotate/actions/runs/47523443642) succeeded. npm `latest` points to `0.25.0`, with the release commit and signed provenance. [GitHub Release](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.25.0). |
+| Safari | The locally signed Safari companion and its registered extension both report `0.25.0`. The Safari UI was not exercised. |
+
 ## Paseo registry listing — 2026-12-05
 
 [PR #31](https://github.com/nxxxsooo/open-annotate/pull/31) merged as `af58352cd5496c8e03fb3e87f5024265c57f5147` with the listing metadata and the pinned `@nxxxsooo/open-annotate@0.24.0` reviewer. An isolated Paseo 0.19.0 daemon installed `git:nxxxsooo/open-annotate:paseo` from the branch head, ran the manifest build and reached `running`. Submission [getpaseo/plugins#4526](https://github.com/getpaseo/plugins/issues/4526) produced review [#4527](https://github.com/getpaseo/plugins/pull/4527), approved by `paseo-bot` and merged as `a76667acefb2f29fdc05e072244bceaa9b72b086`. [`nxxxsooo/open-annotate`](https://paseo.sh/plugins/nxxxsooo/open-annotate) pins `af58352` under `paseo/`, with review `passed_with_notes` (score 3; the native reviewer was inspected, not run) and health `excellent`. The registry serves both overviews, the icon and the split-review screenshot.
