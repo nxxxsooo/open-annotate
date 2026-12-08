@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Review nested Mermaid flowchart subgraphs, individual links in `&` groups, and
+  labeled open links. Node feedback includes incoming and outgoing links and
+  enclosing subgraphs; edge feedback includes shared subgraphs.
+
 ## 0.25.0 — Mermaid diagram review
 
 - Review Mermaid flowcharts and sequence diagrams as terminal outlines or in a

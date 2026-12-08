@@ -1166,6 +1166,53 @@ fn mermaid_outline_selection_and_raw_toggle_keep_numbered_source_feedback() {
     assert_eq!(feedback, app.feedback());
 }
 
+#[test]
+fn mermaid_subgraph_and_individual_fanout_edges_export_their_identity() {
+    let markdown = "```mermaid\nflowchart LR\nsubgraph backend [Backend]\n  A[API] & B -->|Read| C & D\nend\nBroken -->\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "flow.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    draw_sized(&mut app, 120, 25);
+    keys(&mut app, &[KeyCode::Char('D'), KeyCode::Char('c'), KeyCode::Char('G'), KeyCode::Enter]);
+    keys(
+        &mut app,
+        &[KeyCode::Char('D'), KeyCode::Down, KeyCode::Char('c'), KeyCode::Char('N'), KeyCode::Enter],
+    );
+    keys(
+        &mut app,
+        &[
+            KeyCode::Char('D'),
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Char('c'),
+            KeyCode::Char('E'),
+            KeyCode::Enter,
+        ],
+    );
+    let feedback = app.feedback();
+    assert!(feedback.contains("Mermaid block 1 · subgraph backend (“Backend”) · source line 3\nComment on: \"subgraph backend [Backend]\"\n> G"));
+    assert!(feedback.contains("Mermaid block 1 · node A (“API”) · source line 4\nSubgraph: backend\nOutgoing: C (“Read”), D (“Read”)\n"));
+    assert!(feedback.contains("Mermaid block 1 · edge A → D (“Read”) · source line 4\nSubgraph: backend\nComment on: \"A[API] & B -->|Read| C & D\"\n> E"));
+    assert!(!feedback.contains("Mermaid block 1 · edge A → C"));
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 25)).expect("terminal");
+    terminal.draw(|frame| app.draw(frame)).expect("draw");
+    for (edge, marked) in [("A → C:", false), ("A → D:", true)] {
+        let at = screen_position(&app, edge);
+        let cell = terminal.backend().buffer().cell(at).expect("edge");
+        assert_eq!(cell.bg == crate::theme::palette().comment_bg, marked, "{edge}");
+    }
+
+    keys(&mut app, &[KeyCode::Char('M')]);
+    draw_sized(&mut app, 120, 25);
+    let (x, y) = screen_position(&app, "Broken -->");
+    click(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+    click(&mut app, MouseEventKind::Drag(MouseButton::Left), x + 9, y);
+    click(&mut app, MouseEventKind::Up(MouseButton::Left), x + 9, y);
+    keys(&mut app, &[KeyCode::Char('c'), KeyCode::Char('S'), KeyCode::Enter]);
+    assert!(app.feedback().contains("## Annotation 4 (line 6)\nComment on: \"Broken -->\"\n> S"));
+}
+
 /// Annotate the newest reply, then open the middle one from the picker.
 fn note_newest_then_open_middle(app: &mut App) {
     keys(app, &[KeyCode::Esc]);

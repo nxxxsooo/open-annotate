@@ -16,7 +16,7 @@
     return node
   }
   function describe({ kind, id, from, to, label, line }) {
-    const name = kind === "source" ? "source" : kind === "node" ? `node ${id}` : `edge ${from} → ${to}`
+    const name = kind === "source" ? "source" : kind === "edge" ? `edge ${from} → ${to}` : `${kind} ${id}`
     return `${name}${label && label !== id ? ` (“${label}”)` : ""} · line ${line}`
   }
   function mark(node, target, id) {
@@ -41,6 +41,7 @@
   const clean = text => text.trim().replace(/\s+/g, " ")
   function bindFlow(svg, targets) {
     const nodes = [...svg.querySelectorAll("g.node")]
+    const clusters = [...svg.querySelectorAll("g.cluster")]
     const edges = [...svg.querySelectorAll("path.flowchart-link")]
     const labels = [...svg.querySelectorAll("g.edgeLabel [data-id]")]
     for (const [index, target] of targets.entries()) {
@@ -50,7 +51,17 @@
         const candidates = nodes.filter(node => node.id.startsWith(prefix) &&
           node.id.slice(prefix.length).replace(/-\d+$/, "") === target.id)
         if (candidates.length === 1) decorate(candidates[0], target, id)
-      } else {
+      } else if (target.kind === "subgraph") {
+        const clusterId = cluster => cluster.dataset.id ?? (
+          cluster.id.startsWith(`${svg.id}-`) ? cluster.id.slice(svg.id.length + 1) : cluster.id
+        )
+        const exact = clusters.filter(cluster => clusterId(cluster) === target.id)
+        // Implicit multiword titles get generated IDs in Mermaid's renderer.
+        const candidates = exact.length ? exact : clusters.filter(cluster =>
+          /^subGraph\d+$/.test(clusterId(cluster)) && target.id === target.label &&
+          clean(cluster.querySelector(":scope > .cluster-label")?.textContent ?? "") === clean(target.label))
+        if (candidates.length === 1) decorate(candidates[0], target, id)
+      } else if (target.kind === "edge") {
         const key = `L_${target.from}_${target.to}`
         const candidates = edges.filter(edge => edge.dataset.id?.replace(/_\d+$/, "") === key)
         // Parallel edges stay individually accessible in the source-backed list.

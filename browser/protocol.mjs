@@ -1,21 +1,25 @@
 export const MAX_BYTES = 512 * 1024
 export const HOST = "fun.mjshao.annotate"
-// Bump when panel ↔ worker actions change. Chrome can keep an older worker running beside a newer panel.
-export const PROTOCOL = 12
+// Bump when panel ↔ worker actions or fields change. Chrome can keep an older worker beside a newer panel.
+export const PROTOCOL = 13
 const finiteFields = (value, keys) => value && keys.every(key => Number.isFinite(value[key]))
 function validateMermaid(target) {
   const literal = (value, empty = false) => typeof value === "string" && (empty || !!value.trim()) &&
     value.length <= 4000 && !/[\r\n]/.test(value)
   if (!target || ![target.block, target.line].every(value => Number.isSafeInteger(value) && value > 0) ||
       !(target.kind === "source" || (literal(target.label, true) && (
-        target.kind === "node" && literal(target.id) || target.kind === "edge" && literal(target.from) && literal(target.to)
-      )))) throw new Error("Invalid Mermaid target")
+        ["node", "subgraph"].includes(target.kind) && literal(target.id) ||
+        target.kind === "edge" && literal(target.from) && literal(target.to)
+      ))) || (target.context !== undefined && (
+        !["node", "edge"].includes(target.kind) || !Array.isArray(target.context) ||
+        target.context.length > 3 || !Array.from(target.context).every(line => literal(line))
+      ))) throw new Error("Invalid Mermaid target")
 }
 
 export function mermaidLabel({ kind, block, line, id, from, to, label }) {
   const location = `source line ${line}`
   if (kind === "source") return `Mermaid block ${block} · ${location}`
-  const identity = kind === "node" ? `node ${id}` : `edge ${from} → ${to}`
+  const identity = kind === "edge" ? `edge ${from} → ${to}` : `${kind} ${id}`
   return `Mermaid block ${block} · ${identity}${label ? ` (“${label}”)` : ""} · ${location}`
 }
 
@@ -87,7 +91,7 @@ export function markdown(review) {
     }
     const a = note.anchor
     lines.push(`### Annotation ${index + 1} (${note.kind})`, `Captured: ${note.createdAt}`)
-    if (a.mermaid) lines.push(mermaidLabel(a.mermaid))
+    if (a.mermaid) lines.push(mermaidLabel(a.mermaid), ...(a.mermaid.context ?? []))
     if (a.type === "area") {
       lines.push(`${areaLabel(a)} on ${note.page.title}`)
       if (a.selectors.length) lines.push("Selector hints:", ...a.selectors.map(selector => `- ${selector}`))

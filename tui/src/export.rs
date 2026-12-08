@@ -13,6 +13,7 @@ use serde::Deserialize;
 /// One annotation placed in the document, as the exporter needs it.
 pub(crate) struct Entry<'a> {
     pub(crate) annotation: &'a Annotation,
+    pub(crate) diagram: Option<&'a crate::mermaid::Diagram>,
     /// The annotated source text, as the agent should read it.
     pub(crate) quote: String,
     /// 1-based source line span of the annotated range; `None` where source lines mean
@@ -41,6 +42,11 @@ pub(crate) fn feedback(name: &str, entries: &[Entry<'_>]) -> String {
             .and_then(|value| crate::mermaid::Target::deserialize(value).ok())
         {
             let _ = writeln!(out, "{}", target.feedback());
+            if let Some(diagram) = entry.diagram {
+                for line in diagram.context(&target) {
+                    let _ = writeln!(out, "{line}");
+                }
+            }
         }
         let body = entry.annotation.body.trim();
         match entry.annotation.anchor.kind() {
@@ -133,8 +139,18 @@ mod tests {
         let (comment, r1) = annotation(source, "login page", Kind::Comment, "Which page?\nBe specific.");
         let (delete, r2) = annotation(source, "Drop the `legacy` path.", Kind::Delete, "");
         let entries = [
-            Entry { annotation: &comment, lines: Some(line_span(source, &r1)), quote: source[r1].to_owned() },
-            Entry { annotation: &delete, lines: Some(line_span(source, &r2)), quote: source[r2].to_owned() },
+            Entry {
+                annotation: &comment,
+                diagram: None,
+                lines: Some(line_span(source, &r1)),
+                quote: source[r1].to_owned(),
+            },
+            Entry {
+                annotation: &delete,
+                diagram: None,
+                lines: Some(line_span(source, &r2)),
+                quote: source[r2].to_owned(),
+            },
         ];
         let out = feedback("plan.md", &entries);
         assert_eq!(
@@ -149,7 +165,8 @@ mod tests {
     fn an_entry_without_lines_has_no_line_label() {
         let source = "$ ls\n";
         let (comment, range) = annotation(source, "ls", Kind::Comment, "why");
-        let entries = [Entry { annotation: &comment, lines: None, quote: source[range].to_owned() }];
+        let entries =
+            [Entry { annotation: &comment, diagram: None, lines: None, quote: source[range].to_owned() }];
         assert_eq!(
             feedback("terminal · w1:p1", &entries),
             "# Annotations on terminal · w1:p1\n\n## Annotation 1\nComment on: \"ls\"\n> why\n\n"

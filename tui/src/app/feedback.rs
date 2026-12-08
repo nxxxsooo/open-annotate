@@ -77,6 +77,10 @@ impl Feedback {
             .filter(|p| scope == SendScope::All || store.is_pending(p.annotation))
             .map(|p| export::Entry {
                 annotation: p.annotation,
+                diagram: doc
+                    .block_containing(p.range.start)
+                    .and_then(|index| doc.blocks.get(index))
+                    .and_then(|block| block.diagram.as_ref()),
                 lines: self.terminal_breaks.is_none().then(|| export::line_span(&doc.source, p.range)),
                 quote: export::quote(
                     &doc.source,

@@ -199,13 +199,19 @@ impl App {
                 );
             }
 
+            let identity = target.map(crate::mermaid::Target::identity);
             let mut row_has_annotation = false;
             for (col, cell) in row.cells.iter().enumerate().take(usize::from(doc.width)) {
                 let Some(offset) = cell else { continue };
                 let kind = placed
                     .iter()
                     .filter(|p| match (target, p.annotation.anchor.other.get("mermaid")) {
-                        (Some(target), Some(_)) => *p.range == target.range,
+                        (Some(target), Some(saved)) => {
+                            *p.range == target.range
+                                && identity.as_deref() == Some(p.annotation.anchor.rendered())
+                                && saved.get("label").and_then(serde_json::Value::as_str)
+                                    == Some(&target.label)
+                        }
                         _ => p.range.contains(offset),
                     })
                     .map(crate::store::Placed::kind)

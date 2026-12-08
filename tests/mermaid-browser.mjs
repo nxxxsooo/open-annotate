@@ -12,6 +12,7 @@ const artifacts = fileURLToPath(new URL("../.local/browser-test/", import.meta.u
 const temp = await mkdtemp(path.join(homedir(), ".cache/oa-mermaid-"))
 const node = (block, line, id, label) => ({ kind: "node", block, line, id, label })
 const edge = (block, line, from, to, label) => ({ kind: "edge", block, line, from, to, label })
+const subgraph = (block, line, id, label) => ({ kind: "subgraph", block, line, id, label })
 const diagrams = [
   { block: 1, line: 4, source: "flowchart LR\n  API[Public API] -->|Read inventory| DB[(Store)]",
     targets: [node(1, 5, "API", "Public API"), edge(1, 5, "API", "DB", "Read inventory"), node(1, 5, "DB", "Store")] },
@@ -19,6 +20,15 @@ const diagrams = [
     targets: [node(2, 10, "API", "Public API"), node(2, 11, "DB", "Inventory Store"),
       edge(2, 12, "API", "DB", "Look up part"), edge(2, 13, "DB", "API", "Return stock")] },
   { block: 3, line: 17, source: "pie\n  \"Remaining\" : 40", targets: [] },
+  { block: 4, line: 22,
+    source: 'flowchart LR\nsubgraph backend ["Backend"]\n  subgraph Shared tools\n    A[API] & B -->|Read| C & D\n  end\nend',
+    targets: [subgraph(4, 23, "backend", "Backend"), subgraph(4, 24, "Shared tools", "Shared tools"),
+      { ...node(4, 25, "A", "API"), context: ["Subgraph: backend / Shared tools", "Outgoing: C (“Read”), D (“Read”)"] },
+      ...["B", "C", "D"].map(id => node(4, 25, id, id)),
+      ...["A", "B"].flatMap(from => ["C", "D"].map(to => ({
+        ...edge(4, 25, from, to, "Read"), context: ["Subgraph: backend / Shared tools"],
+      })))],
+  },
 ]
 let browser, receiver
 try {
@@ -53,8 +63,8 @@ try {
   await page.goto(url.href)
   await page.bringToFront()
   await page.waitForSelector("[data-preview-ready=true]")
-  assert.equal(await control(page, ".drawing svg").count(), 2)
-  assert.equal(await control(page, "section:last-child details[open]").count(), 1, "unsupported diagram shows its source")
+  assert.equal(await control(page, ".drawing svg").count(), 3)
+  assert.equal(await control(page, "section:nth-of-type(3) details[open]").count(), 1, "unsupported diagram shows its source")
   assert.equal(requests.every(url => url.startsWith("file:")), true)
   assert.deepEqual(errors, [])
   const graphic = (block, target) => `section:nth-of-type(${block}) svg [data-mermaid-target${target}]`
@@ -62,6 +72,13 @@ try {
   assert.equal(await control(page, graphic(1, '="1-1-line"')).count(), 1, "flowchart edge is targetable")
   assert.equal(await control(page, graphic(2, '^="2-0-actor"')).count(), 1, "sequence actor is targetable")
   assert.equal(await control(page, graphic(2, '="2-2-label"')).count(), 1, "sequence message is targetable")
+  assert.equal(await control(page, graphic(4, '="4-0"')).count(), 1, "named subgraph is targetable")
+  assert.equal(await control(page, graphic(4, '="4-1"')).count(), 1, "implicit subgraph with spaces is targetable")
+  for (const [index, from, to] of [[6, "A", "C"], [7, "A", "D"], [8, "B", "C"], [9, "B", "D"]]) {
+    const anchor = await control(page, graphic(4, `="4-${index}-line"`))
+      .evaluate(path => JSON.parse(path.dataset.mermaidAnchor))
+    assert.deepEqual([anchor.from, anchor.to], [from, to])
+  }
   if (!process.env.SKIP_SCREENSHOTS) {
     await page.screenshot({ path: path.join(artifacts, "mermaid-review.png"), fullPage: true })
     const section = await page.waitForSelector("section:nth-of-type(2)")
@@ -103,6 +120,13 @@ try {
   await save("Look up part", "Include the part number.")
   await control(page, "#source-3-1").press("Enter")
   await save('"Remaining"', "Explain this source line.")
+  await control(page, `${graphic(4, '="4-0"')} .cluster-label`).click()
+  await save("Backend", "Explain this boundary.")
+  await control(page, graphic(4, '="4-7-label"')).evaluate(node => node.focus())
+  await page.keyboard.press("Enter")
+  await save("Read", "Describe what goes to D.")
+  await control(page, graphic(4, '="4-2"')).click()
+  await save("API", "Describe the API.")
   await waitText(panel, ".note", "Mermaid block 1 · edge API → DB")
   if (!process.env.SKIP_SCREENSHOTS) await panel.screenshot({ path: path.join(artifacts, "mermaid-notes.png"), fullPage: true })
   await control(panel, "#send").click()
@@ -113,6 +137,9 @@ try {
   assert.match(feedback, /Annotation 2[\s\S]*Mermaid block 1 · edge API → DB \(“Read inventory”\) · source line 5/)
   assert.match(feedback, /Annotation 3[\s\S]*Mermaid block 2 · edge API → DB \(“Look up part”\) · source line 12/)
   assert.match(feedback, /Annotation 4[\s\S]*Mermaid block 3 · source line 18/)
+  assert.match(feedback, /Annotation 5[\s\S]*Mermaid block 4 · subgraph backend \(“Backend”\) · source line 23/)
+  assert.match(feedback, /Annotation 6[\s\S]*Mermaid block 4 · edge A → D \(“Read”\) · source line 25\nSubgraph: backend \/ Shared tools/)
+  assert.match(feedback, /Annotation 7[\s\S]*Mermaid block 4 · node A \(“API”\) · source line 25\nSubgraph: backend \/ Shared tools\nOutgoing: C \(“Read”\), D \(“Read”\)/)
   console.log(`Mermaid preview, SVG and source targeting, and native feedback passed. Screenshots: ${artifacts}`)
 } finally {
   await browser?.close()
