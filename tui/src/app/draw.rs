@@ -182,13 +182,12 @@ impl App {
             let row_index = self.scroll + usize::from(y);
             let Some(block) = self.open.layout.block_at_row(row_index) else { continue };
             let Some(row) = self.open.layout.row(row_index) else { continue };
-            let target = self
-                .open
-                .layout
-                .blocks
-                .get(block)
-                .and_then(|b| b.target_at(row_index))
-                .and_then(|index| self.open.doc.blocks.get(block)?.diagram.as_ref()?.targets.get(index));
+            let rendered = self.open.layout.blocks.get(block);
+            let targets =
+                self.open.doc.blocks.get(block).and_then(|b| b.diagram.as_ref()).map(|d| &d.targets[..]);
+            let target_at = |col: usize| {
+                rendered.and_then(|b| b.target_at(row_index, col)).and_then(|index| targets?.get(index))
+            };
             let screen_y = doc.y + y;
             buf.set_line(doc.x, screen_y, &row.line, doc.width);
 
@@ -199,10 +198,11 @@ impl App {
                 );
             }
 
-            let identity = target.map(crate::mermaid::Target::identity);
             let mut row_has_annotation = false;
             for (col, cell) in row.cells.iter().enumerate().take(usize::from(doc.width)) {
                 let Some(offset) = cell else { continue };
+                let target = target_at(col);
+                let identity = target.map(crate::mermaid::Target::identity);
                 let kind = placed
                     .iter()
                     .filter(|p| match (target, p.annotation.anchor.other.get("mermaid")) {
@@ -237,11 +237,27 @@ impl App {
                 }
             }
 
-            if doc_focused && self.diagram_target.is_some() && row_index == self.cursor.0 {
-                buf.set_style(
-                    Rect { x: doc.x, y: screen_y, width: doc.width, height: 1 },
-                    palette().selection,
-                );
+            if doc_focused
+                && block == self.selected
+                && let Some(index) = self.diagram_target
+            {
+                // A drawn target lights up where it is drawn; a listed one lights its row.
+                let drawn: Vec<_> =
+                    rendered.into_iter().flat_map(|b| b.drawn(index, row_index)).cloned().collect();
+                let listed = rendered.is_some_and(|b| b.target_rows.get(index) == Some(&row_index));
+                for cols in drawn {
+                    let start = cols.start.min(usize::from(doc.width)) as u16;
+                    let end = cols.end.min(usize::from(doc.width)) as u16;
+                    let rect =
+                        Rect { x: doc.x + start, y: screen_y, width: end.saturating_sub(start), height: 1 };
+                    buf.set_style(rect, palette().selection);
+                }
+                if listed {
+                    buf.set_style(
+                        Rect { x: doc.x, y: screen_y, width: doc.width, height: 1 },
+                        palette().selection,
+                    );
+                }
             }
             // Keyboard cursor, visible while roaming or selecting with the keyboard.
             if doc_focused

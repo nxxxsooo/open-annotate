@@ -162,7 +162,7 @@ impl Diagram {
                 }
                 let start = offset + raw.len() - raw.trim_start().len();
                 let mut add = |item, label: &str, range| {
-                    targets.add(Target { block, line, label: unquote(label).into(), item, range });
+                    targets.add(Target { block, line, label: label_text(label), item, range });
                 };
                 if sequence {
                     sequence_targets(text, start, add);
@@ -340,8 +340,15 @@ mod patterns {
         Regex::new(r"^([^\s:]+?)\s*(?:<<)?--?(?:>>?|x|\))\+?-?\s*([^\s:]+)\s*:\s*(.*)$")
             .expect("sequence message")
     });
+    pub(super) static LINE_BREAK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\s*<br\s*/?>\s*").expect("label line break"));
 }
-use patterns::{ARROW, ID, LABELED_ARROW, MESSAGE, PARTICIPANT};
+use patterns::{ARROW, ID, LABELED_ARROW, LINE_BREAK, MESSAGE, PARTICIPANT};
+
+// Outlines and feedback are single-line, so Mermaid's `<br>` breaks become separators.
+fn label_text(text: &str) -> String {
+    LINE_BREAK.replace_all(unquote(text), " / ").into_owned()
+}
 
 fn sequence_targets<'a>(text: &'a str, start: usize, mut add: impl FnMut(Item, &'a str, Range<usize>)) {
     if let Some(caps) = PARTICIPANT.captures(text)
@@ -506,16 +513,241 @@ fn flow_statements(mut text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
-pub(crate) fn preview<'a>(title: &str, diagrams: impl Iterator<Item = &'a Diagram>) -> Result<String> {
+/// A diagram drawn by `OpenCode`'s own terminal renderer: styled rows and their plain text.
+#[derive(Debug, Clone)]
+pub(crate) struct Drawing {
+    pub(crate) lines: Vec<ratatui::text::Line<'static>>,
+    pub(crate) text: Vec<String>,
+}
+
+type DrawingCache = HashMap<(String, usize), Option<Drawing>>;
+static DRAWINGS: LazyLock<std::sync::Mutex<DrawingCache>> = LazyLock::new(Default::default);
+
+/// Draw each source no wider than `width` with the vendored `OpenCode` renderer
+/// (`scripts/mermaid-render.mjs`, run by Node). `None` for a source it cannot draw, or
+/// whose drawing is still wider than `width`; every result is `None` without Node.
+pub(crate) fn drawings(sources: &[&str], width: usize) -> Vec<Option<Drawing>> {
+    let width = width.max(1);
+    let mut cache = DRAWINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let missing: Vec<&str> = sources
+        .iter()
+        .copied()
+        .filter(|source| !cache.contains_key(&((*source).to_owned(), width)))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    if !missing.is_empty() {
+        let drawn = render(&missing, width).unwrap_or_else(|_| vec![None; missing.len()]);
+        for (source, drawing) in missing.iter().zip(drawn) {
+            cache.insert(((*source).to_owned(), width), drawing);
+        }
+    }
+    sources.iter().map(|source| cache.get(&((*source).to_owned(), width)).cloned().flatten()).collect()
+}
+
+fn render(sources: &[&str], width: usize) -> Result<Vec<Option<Drawing>>> {
+    use ratatui::style::{Color, Modifier, Style};
+    use ratatui::text::{Line, Span};
+    #[derive(Deserialize)]
+    struct Run {
+        text: String,
+        fg: Option<String>,
+        bg: Option<String>,
+        #[serde(default)]
+        bold: bool,
+        #[serde(default)]
+        italic: bool,
+    }
+    #[derive(Deserialize)]
+    struct Output {
+        lines: Option<Vec<Vec<Run>>>,
+    }
+    let color = |hex: &Option<String>| hex.as_deref().and_then(|hex| hex.parse::<Color>().ok());
+    let mut child = Command::new("node")
+        .arg(script("mermaid-render.mjs")?)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("starting the Mermaid renderer (Node.js is required)")?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let payload = serde_json::json!({ "width": width, "colors": diagram_colors(), "diagrams": sources });
+        stdin.write_all(&serde_json::to_vec(&payload)?)?;
+    }
+    let output = child.wait_with_output()?;
+    anyhow::ensure!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr).trim());
+    let results: Vec<Output> = serde_json::from_slice(&output.stdout)?;
+    Ok(results
+        .into_iter()
+        .map(|result| {
+            let rows = result.lines?;
+            let text: Vec<String> =
+                rows.iter().map(|row| row.iter().map(|run| run.text.as_str()).collect()).collect();
+            let fits = text.iter().all(|line| unicode_width::UnicodeWidthStr::width(line.as_str()) <= width);
+            let lines = rows
+                .into_iter()
+                .map(|row| {
+                    Line::from(
+                        row.into_iter()
+                            .map(|run| {
+                                let mut style = Style::new();
+                                if let Some(fg) = color(&run.fg) {
+                                    style = style.fg(fg);
+                                }
+                                if let Some(bg) = color(&run.bg) {
+                                    style = style.bg(bg);
+                                }
+                                if run.bold {
+                                    style = style.add_modifier(Modifier::BOLD);
+                                }
+                                if run.italic {
+                                    style = style.add_modifier(Modifier::ITALIC);
+                                }
+                                Span::styled(run.text, style)
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect();
+            (fits && !text.is_empty()).then_some(Drawing { lines, text })
+        })
+        .collect())
+}
+
+/// The host colours `OpenCode` derives its diagram palette from, when the host supplied
+/// them all; otherwise the renderer keeps its own palette.
+fn diagram_colors() -> Option<serde_json::Value> {
+    use ratatui::style::Color;
+    let palette = crate::theme::palette();
+    let surface = &palette.surface;
+    let hex = |color: Option<Color>| match color? {
+        Color::Rgb(r, g, b) => Some(format!("#{r:02x}{g:02x}{b:02x}")),
+        _ => None,
+    };
+    Some(serde_json::json!({
+        "text": hex(Some(surface.foreground))?,
+        "subdued": hex(surface.muted)?,
+        "info": hex(surface.info)?,
+        "success": hex(Some(palette.looks_good))?,
+        "warning": hex(Some(palette.comment))?,
+        "background": hex(Some(surface.background))?,
+        "accent": hex(surface.diagram_accent)?,
+        "accentText": hex(surface.diagram_accent_text)?,
+    }))
+}
+
+fn script(name: &str) -> Result<std::path::PathBuf> {
     let executable = std::env::current_exe()?;
-    let script = executable
+    executable
         .ancestors()
         .chain(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors())
-        .map(|dir| dir.join("scripts/mermaid-preview.mjs"))
+        .map(|dir| dir.join("scripts").join(name))
         .find(|path| path.is_file())
-        .context("Mermaid preview needs the Open Annotate npm installation or source checkout")?;
+        .context("Mermaid diagrams need the Open Annotate npm installation or source checkout")
+}
+
+/// Where a target shows in a drawing: picture line, display columns, target index.
+pub(crate) type Hit = (usize, Range<usize>, usize);
+
+/// Find each target in a drawing by its label: nodes and participants claim the box that
+/// holds their label, labelled links and messages claim their label text, and repeated
+/// labels are claimed in drawing order. Unlabelled links stay reachable from the outline.
+pub(crate) fn locate(picture: &[String], targets: &[Target]) -> Vec<Hit> {
+    use unicode_width::UnicodeWidthChar;
+    // One cell per display column; the trailing half of a wide char is `None`.
+    let grid: Vec<Vec<Option<char>>> = picture
+        .iter()
+        .map(|line| {
+            line.chars()
+                .flat_map(|ch| {
+                    let width = ch.width().unwrap_or(0).max(1);
+                    std::iter::once(Some(ch)).chain(std::iter::repeat_n(None, width - 1))
+                })
+                .collect()
+        })
+        .collect();
+    let at = |row: usize, col: usize| grid.get(row).and_then(|line| line.get(col)).copied().flatten();
+    let squash = |text: &str| text.chars().filter(|ch| !ch.is_whitespace() && *ch != '/').collect::<String>();
+
+    let mut boxes = Vec::new();
+    for (top, line) in grid.iter().enumerate() {
+        for (left, cell) in line.iter().enumerate() {
+            if !matches!(cell, Some('┌' | '╭')) {
+                continue;
+            }
+            let Some(right) = (left + 1..line.len())
+                .take_while(|&col| matches!(at(top, col), Some('─' | '┬' | '┴' | '┼' | '┐' | '╮')))
+                .find(|&col| matches!(at(top, col), Some('┐' | '╮')))
+            else {
+                continue;
+            };
+            let Some(bottom) = (top + 1..grid.len())
+                .take_while(|&row| matches!(at(row, left), Some('│' | '├' | '┤' | '┼' | '└' | '╰')))
+                .find(|&row| matches!(at(row, left), Some('└' | '╰')))
+            else {
+                continue;
+            };
+            let text: String = (top + 1..bottom)
+                .flat_map(|row| (left + 1..right).filter_map(move |col| at(row, col)))
+                .collect();
+            boxes.push((top..bottom + 1, left..right + 1, squash(&text), false));
+        }
+    }
+    // Only boxes claimed by nodes count, so a group frame does not hide the links inside it.
+    let inside = |row: usize, col: usize, boxes: &[(Range<usize>, Range<usize>, String, bool)]| {
+        boxes.iter().any(|(rows, cols, _, used)| *used && rows.contains(&row) && cols.contains(&col))
+    };
+
+    let mut hits = Vec::new();
+    let mut claimed: Vec<(usize, Range<usize>)> = Vec::new();
+    let nodes_first = targets.iter().enumerate().filter(|(_, t)| matches!(t.item, Item::Node { .. }));
+    let others = targets.iter().enumerate().filter(|(_, t)| !matches!(t.item, Item::Node { .. }));
+    for (index, target) in nodes_first.chain(others) {
+        if target.label.is_empty() {
+            continue;
+        }
+        if matches!(target.item, Item::Node { .. })
+            && let Some(found) =
+                boxes.iter_mut().find(|(.., text, used)| !*used && *text == squash(&target.label))
+        {
+            found.3 = true;
+            hits.extend(found.0.clone().map(|row| (row, found.1.clone(), index)));
+            continue;
+        }
+        // Labels outside boxes: the whole label on one line, else its first line.
+        let first = target.label.split(" / ").next().unwrap_or_default();
+        'search: for needle in [target.label.as_str(), first] {
+            let needle: Vec<char> = needle.chars().collect();
+            for (row, line) in grid.iter().enumerate() {
+                let cells: Vec<(usize, char)> =
+                    line.iter().enumerate().filter_map(|(col, ch)| Some((col, (*ch)?))).collect();
+                for start in 0..cells.len() {
+                    let Some(window) = cells.get(start..start + needle.len()) else { break };
+                    if !window.iter().map(|(_, ch)| *ch).eq(needle.iter().copied()) {
+                        continue;
+                    }
+                    let (Some((from, _)), Some((last, ch))) = (window.first(), window.last()) else {
+                        continue;
+                    };
+                    let cols = *from..last + ch.width().unwrap_or(1).max(1);
+                    if inside(row, *from, &boxes)
+                        || claimed.iter().any(|(r, c)| *r == row && c.start < cols.end && cols.start < c.end)
+                    {
+                        continue;
+                    }
+                    claimed.push((row, cols.clone()));
+                    hits.push((row, cols, index));
+                    break 'search;
+                }
+            }
+        }
+    }
+    hits
+}
+
+pub(crate) fn preview<'a>(title: &str, diagrams: impl Iterator<Item = &'a Diagram>) -> Result<String> {
     let mut child = Command::new("node")
-        .arg(script)
+        .arg(script("mermaid-preview.mjs")?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -721,6 +953,53 @@ mod tests {
         let outline: Vec<_> =
             (0..diagram.targets.len()).filter_map(|index| diagram.outline(index, &mut number)).collect();
         assert!(outline.contains(&"  3. A → B: read: first".to_owned()));
+    }
+
+    #[test]
+    fn label_line_breaks_become_separators() {
+        let source = "flowchart LR\nG -->|批量<br>抓取| D[FIT 自有 Go ×2-3<br/>DeepSeek V4.1 Flash]\n\
+            subgraph S [\"A <BR /> B\"]\nend";
+        let diagram = parse(1, 1, source);
+        let labels: Vec<_> = diagram.targets.iter().map(|target| target.label.as_str()).collect();
+        assert!(labels.contains(&"批量 / 抓取"));
+        assert!(labels.contains(&"FIT 自有 Go ×2-3 / DeepSeek V4.1 Flash"));
+        assert!(labels.contains(&"A / B"));
+        let node = diagram.targets.iter().find(|target| target.identity() == "node D").expect("D");
+        assert_eq!(source.get(node.range.clone()), Some("D[FIT 自有 Go ×2-3<br/>DeepSeek V4.1 Flash]"));
+    }
+
+    #[test]
+    fn drawn_boxes_and_link_labels_locate_their_targets_across_wide_text() {
+        let source = "flowchart LR\n  S[FIT 员工 key / Workspace] --> G[Sub2API Fit 分组]\n  \
+            G -->|判断、写作| P[FIT 自有 GPT Pro $100]\n  \
+            G -->|批量匹配、抓取| D[FIT 自有 OpenCode Go ×2–3<br/>DeepSeek V4.1 Flash]\n  \
+            M[我的个人号池] -.不再共用.- G";
+        let diagram = parse(1, 1, source);
+        for width in [160, 80] {
+            let picture = drawings(&[source], width).pop().flatten().expect("drawn").text;
+            let hits = locate(&picture, &diagram.targets);
+            let found: HashSet<_> = hits
+                .iter()
+                .map(|hit| diagram.targets.get(hit.2).map(Target::identity).unwrap_or_default())
+                .collect();
+            for target in &diagram.targets {
+                assert_eq!(
+                    found.contains(&target.identity()),
+                    !target.label.is_empty(),
+                    "{} at {width}\n{}",
+                    target.identity(),
+                    picture.join("\n")
+                );
+            }
+            // A box hit spans its whole frame: the label row and both border rows.
+            let rows = hits
+                .iter()
+                .filter(|hit| {
+                    diagram.targets.get(hit.2).map(Target::identity).unwrap_or_default() == "node D"
+                })
+                .count();
+            assert!(rows >= 4, "{rows}");
+        }
     }
 
     #[test]

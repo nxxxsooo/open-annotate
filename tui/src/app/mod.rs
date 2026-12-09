@@ -34,7 +34,7 @@ use crate::config::{Prompts, UiConfig};
 use crate::delivery::{Clipboard, Delivery};
 use crate::doc::Document;
 use crate::keys::{Action, Keymap};
-use crate::layout::DocLayout;
+use crate::layout::{DiagramView, DocLayout};
 use crate::store::{Location, Store};
 use crate::tree::Tree;
 use crate::workspace_paths;
@@ -144,7 +144,7 @@ struct Open {
     doc: Document,
     layout: DocLayout,
     store: Store,
-    diagram_source: bool,
+    diagram_view: DiagramView,
 }
 
 impl Open {
@@ -157,7 +157,7 @@ impl Open {
             }
             _ => Store::transient(),
         };
-        Ok(Self { source, doc, layout, store, diagram_source: false })
+        Ok(Self { source, doc, layout, store, diagram_view: DiagramView::default() })
     }
 }
 
@@ -659,7 +659,7 @@ impl App {
         self.open.source = read_file(&path)?;
         self.open.doc = Document::parse(self.open.source.content.clone());
         self.open.layout =
-            DocLayout::with_diagram_source(&self.open.doc, self.open.layout.width, self.open.diagram_source);
+            DocLayout::with_view(&self.open.doc, self.open.layout.width, self.open.diagram_view);
         self.open.store =
             Store::load(&Location::for_file(&self.data_dir, &self.project, &path), &self.open.doc)?;
         self.refresh_review_counts();

@@ -12,7 +12,10 @@ function theme() {
   const text = rgba(248, 248, 242), bg = rgba(40, 42, 54), accent = rgba(189, 147, 249)
   return {
     text: { base: text, muted: rgba(98, 114, 164), action: { primary: { selected: accent, focused: bg } },
-      feedback: { warning: { base: rgba(241, 250, 140) }, success: { base: rgba(80, 250, 123) }, error: { base: rgba(255, 85, 85) } } },
+      feedback: { warning: { base: rgba(241, 250, 140) }, success: { base: rgba(80, 250, 123) }, error: { base: rgba(255, 85, 85) },
+        info: { base: rgba(139, 233, 253) } } },
+    categorical: [0, 1, 2].map(() => ({ 200: text, 300: text, 700: bg, 800: bg }))
+      .concat([{ 200: rgba(255, 121, 198), 300: accent, 700: rgba(98, 40, 160), 800: rgba(60, 20, 100) }]),
     background: { base: bg, raised: { base: rgba(33, 34, 44), high: rgba(68, 71, 90) },
       action: { primary: { base: rgba(98, 114, 164), focused: accent } },
       feedback: { success: { base: rgba(80, 250, 123) }, warning: { base: rgba(241, 250, 140) } } },
@@ -36,6 +39,12 @@ test("resolved RGBA colors preserve host foregrounds, contrast pairs and alpha",
   assert.equal(colors.strong, "#ffb86c")
   assert.equal(colors["list-number"], colors["list-item"])
   assert.equal(colors["link-text"], "#ff79c6")
+  assert.equal(colors.info, "#8be9fd")
+  assert.equal(colors["diagram-accent"], "#bd93f9")
+  assert.equal(colors["diagram-accent-text"], "#ff79c6")
+  assert.equal(themeColors(host, "light")["diagram-accent"], "#6228a0")
+  delete host.categorical
+  assert.equal(themeColors(host)["diagram-accent"], undefined)
   // Dark page text stays legible on the pale success and warning buttons.
   assert.equal(colors["send-fg"], "#282a36")
   host.border.base = rgba(0, 0, 0, 0)
