@@ -20,11 +20,8 @@ agy-annotate tui
 ```
 This opens the bundled reviewer in Herdr, as a peek in the focused AGY tab in Herdr.app (or in the background AGY tab), or in Ghostty/Terminal outside Herdr. Keep the command running until the user finishes. **Send** (`Ctrl+S` or the Send button) delivers feedback to the captured conversation. `q` sends pending notes and closes; with no notes it just closes. `Ctrl+C` closes without sending. The command returns status only. Wait for delivered annotations before acting on them.
 
-### 2. When the user specifies a document (e.g., `/annotate path/to/doc.md`):
-Run the command:
-```bash
-agy-annotate tui "<path/to/doc.md>"
-```
+### 2. When an agent offers a document for review:
+Reply with the ready line `/annotate <absolute path>` and let the user run it himself. Return the full absolute path, not a relative one. Never launch the TUI or open the file for him.
 
 ### 3. When the user provides a URL/HTML file (e.g., `/annotate page.html`) or asks for webpage review:
 Run the command:
