@@ -24,7 +24,8 @@
     "test:smoke": "python3 smoke.py",
     "check": "node scripts/verify-tui.mjs && node --check review.mjs && npm test && npm pack --dry-run",
     "prepack": "node scripts/verify-tui.mjs",
-    "prepublishOnly": "node scripts/verify-tui.mjs --all && npm run check"
+    "prepublishOnly": "node scripts/verify-tui.mjs --all && npm run check",
+    "build:mermaid": "bun scripts/build-mermaid.ts"
   },
   "files": [
     "tui.ts",
@@ -65,6 +66,8 @@
     "scripts/install-safari.mjs",
     "scripts/browser-target.mjs",
     "scripts/mermaid-preview.mjs",
+    "scripts/mermaid-render.mjs",
+    "vendor/merman/LICENSE",
     "scripts/mermaid-preview-page.js",
     "scripts/chrome-companion.mjs",
     "scripts/verify-tui.mjs",
@@ -123,7 +126,9 @@
     "access": "public"
   },
   "devDependencies": {
-    "puppeteer-core": "25.19.0"
+    "entities": "^7.0.1",
+    "puppeteer-core": "25.19.0",
+    "string-width": "^7.2.0"
   },
   "dependencies": {
     "mermaid": "12.4.1"

@@ -1144,8 +1144,15 @@ fn mermaid_outline_selection_and_raw_toggle_keep_numbered_source_feedback() {
     let source = DocumentSource::new(markdown.to_owned(), "reply.md", true, Provenance::Stdin);
     let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
     let screen = draw_sized(&mut app, 120, 25).join("\n");
-    assert!(screen.contains("A → B: Read") && screen.contains("1. API → DB: fetch"));
-    assert!(screen.contains("B open in browser") && !screen.contains("-->|"));
+    assert!(screen.contains("│ API ├─── Read ───▶│ Store │") && screen.contains("Public API"), "{screen}");
+    assert!(screen.contains("├──── fetch ──────►") && !screen.contains("Mermaid 1 ·"), "{screen}");
+    assert!(!screen.contains("A → B: Read") && !screen.contains("-->|"));
+    assert!(screen.contains("B open in browser"));
+    keys(&mut app, &[KeyCode::Down, KeyCode::Char('D')]);
+    let listed = draw_sized(&mut app, 120, 40).join("\n");
+    assert!(listed.contains("A → B: Read") && listed.contains("│ API ├"), "{listed}");
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Up]);
+    assert!(!draw_sized(&mut app, 120, 25).join("\n").contains("A → B: Read"));
 
     keys(
         &mut app,
@@ -1164,6 +1171,44 @@ fn mermaid_outline_selection_and_raw_toggle_keep_numbered_source_feedback() {
     let raw = draw_sized(&mut app, 120, 25).join("\n");
     assert!(raw.contains("A[API] -->|Read| B[Store]"));
     assert_eq!(feedback, app.feedback());
+}
+
+#[test]
+fn clicking_drawn_nodes_links_and_messages_comments_on_those_targets() {
+    let markdown = "```mermaid\nflowchart LR\n  A[API] -->|Read| B[Store]\n  B --> C[Cache]\n```\n\n\
+        ```mermaid\nsequenceDiagram\n  participant API as Public API\n  API->>DB: fetch\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "reply.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    let comment = |app: &mut App, needle: &str, text: char| {
+        draw_sized(app, 120, 30);
+        let (x, y) = screen_position(app, needle);
+        click(app, MouseEventKind::Down(MouseButton::Left), x, y);
+        click(app, MouseEventKind::Up(MouseButton::Left), x, y);
+        keys(app, &[KeyCode::Char('c'), KeyCode::Char(text), KeyCode::Enter]);
+    };
+    comment(&mut app, "Store", 'S');
+    comment(&mut app, "Read", 'R');
+    comment(&mut app, "fetch", 'F');
+    comment(&mut app, "Public API", 'P');
+    let feedback = app.feedback();
+    for expected in [
+        "Mermaid block 1 · node B (“Store”) · source line 3",
+        "Mermaid block 1 · edge A → B (“Read”) · source line 3",
+        "Mermaid block 2 · edge API → DB (“fetch”) · source line 10",
+        "Mermaid block 2 · node API (“Public API”) · source line 9",
+    ] {
+        assert!(feedback.contains(expected), "{expected}\n{feedback}");
+    }
+    assert!(!feedback.contains("node C") && !feedback.contains("node A "), "{feedback}");
+
+    keys(&mut app, &[KeyCode::Esc]);
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("terminal");
+    terminal.draw(|frame| app.draw(frame)).expect("draw");
+    for (needle, marked) in [("Store", true), ("Cache", false)] {
+        let at = screen_position(&app, needle);
+        let cell = terminal.backend().buffer().cell(at).expect("node");
+        assert_eq!(cell.bg == crate::theme::palette().comment_bg, marked, "{needle}");
+    }
 }
 
 #[test]

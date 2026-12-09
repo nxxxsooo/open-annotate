@@ -5,6 +5,12 @@
 - Review nested Mermaid flowchart subgraphs, individual links in `&` groups, and
   labeled open links. Node feedback includes incoming and outgoing links and
   enclosing subgraphs; edge feedback includes shared subgraphs.
+- Draw Mermaid diagrams in the TUI with OpenCode's own terminal renderer (vendored
+  from `packages/merman`) and its theme palette, so they match the OpenCode
+  conversation. Diagrams wider than the pane fall back to the target outline. Click a node, participant or labeled link in the
+  drawing to comment on it; notes highlight the drawn target. `D` lists every target
+  under the drawing and `Esc` hides them.
+- Show `<br>` line breaks in Mermaid labels as ` / ` in TUI outlines and feedback.
 
 ## 0.25.0 — Mermaid diagram review
 

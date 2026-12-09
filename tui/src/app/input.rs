@@ -11,6 +11,7 @@ use super::menu::ReviewAction;
 use super::send::SendState;
 use super::{App, Focus, GUTTER, Mode, Pending, TOOLBAR, Tool};
 use crate::keys::{self, Action};
+use crate::layout::{DiagramView, DocLayout};
 
 impl App {
     pub(crate) fn handle_event(&mut self, event: &Event) -> Result<()> {
@@ -316,12 +317,8 @@ impl App {
                     return Ok(true);
                 }
                 KeyCode::Char('M') => {
-                    self.open.diagram_source = !self.open.diagram_source;
-                    self.open.layout = crate::layout::DocLayout::with_diagram_source(
-                        &self.open.doc,
-                        self.open.layout.width,
-                        self.open.diagram_source,
-                    );
+                    let view = self.open.diagram_view;
+                    self.set_diagram_view(DiagramView { source: !view.source, outline: None });
                     self.select_block(self.selected);
                     self.status = None;
                     return Ok(true);
@@ -330,27 +327,32 @@ impl App {
             }
         }
         let Some(diagram) =
-            selected.filter(|diagram| !diagram.targets.is_empty() && !self.open.diagram_source)
+            selected.filter(|diagram| !diagram.targets.is_empty() && !self.open.diagram_view.source)
         else {
             return Ok(false);
         };
+        let targets = diagram.targets.len();
         if key.code == KeyCode::Char('D') && matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
         {
             self.clear_selection();
             self.roam = false;
+            self.set_diagram_view(DiagramView { source: false, outline: Some(self.selected) });
             self.select_diagram_target(0);
             return Ok(true);
         }
         let Some(index) = self.diagram_target else { return Ok(false) };
         match self.keys.action(&key, keys::DOCUMENT) {
             Some(Action::Up) => self.select_diagram_target(index.saturating_sub(1)),
-            Some(Action::Down) => self.select_diagram_target((index + 1).min(diagram.targets.len() - 1)),
+            Some(Action::Down) => self.select_diagram_target((index + 1).min(targets - 1)),
             Some(Action::Back) => {
                 self.clear_selection();
+                self.set_diagram_view(DiagramView { source: false, outline: None });
+                self.select_block(self.selected);
                 self.status = None;
             }
             Some(Action::Confirm | Action::Comment) => {
-                if let Some(target) = diagram.targets.get(index).cloned() {
+                let target = self.open.doc.blocks.get(self.selected).and_then(|block| block.diagram.as_ref());
+                if let Some(target) = target.and_then(|diagram| diagram.targets.get(index)).cloned() {
                     self.pending =
                         Some(Pending { range: target.range.clone(), at: self.cursor, diagram: Some(target) });
                     self.act(Tool::Mark(Kind::Comment))?;
@@ -361,13 +363,25 @@ impl App {
         Ok(true)
     }
 
+    fn set_diagram_view(&mut self, view: DiagramView) {
+        if self.open.diagram_view != view {
+            self.open.diagram_view = view;
+            self.open.layout = DocLayout::with_view(&self.open.doc, self.open.layout.width, view);
+        }
+    }
+
     pub(super) fn select_diagram_target(&mut self, index: usize) {
-        if let Some(row) = self.open.layout.blocks.get(self.selected).and_then(|b| b.target_rows.get(index)) {
+        let target =
+            self.open.doc.blocks.get(self.selected).and_then(|b| b.diagram.as_ref()?.targets.get(index));
+        if let Some(target) = target
+            && let Some(block) = self.open.layout.blocks.get(self.selected)
+        {
+            let identity = target.identity();
             self.diagram_target = Some(index);
-            self.cursor = (*row, 0);
+            self.cursor = block.target_spot(index);
             self.ensure_cursor_visible();
             self.status = Some(format!(
-                "Mermaid target {} · ↑/↓ choose · {} comment · {} exit",
+                "Mermaid target {} · {identity} · ↑/↓ choose · {} comment · {} exit",
                 index + 1,
                 self.keys.hint(Action::Comment),
                 self.keys.hint(Action::Back)
@@ -565,7 +579,8 @@ impl App {
                 let Some(pos) = self.doc_position(mouse.column, mouse.row, false) else { return Ok(()) };
                 self.focus = Focus::Document;
                 if let Some(block) = self.open.layout.block_at_row(pos.0)
-                    && let Some(index) = self.open.layout.blocks.get(block).and_then(|b| b.target_at(pos.0))
+                    && let Some(index) =
+                        self.open.layout.blocks.get(block).and_then(|b| b.target_at(pos.0, pos.1))
                 {
                     self.select_block(block);
                     self.select_diagram_target(index);

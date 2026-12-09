@@ -20,6 +20,10 @@ pub(crate) struct Surface {
     pub(crate) rule: Option<Color>,
     /// Link labels; `link` then colours only the destination, as the host does.
     pub(crate) link_text: Option<Color>,
+    /// Host colours `OpenCode` builds its Mermaid diagram palette from.
+    pub(crate) info: Option<Color>,
+    pub(crate) diagram_accent: Option<Color>,
+    pub(crate) diagram_accent_text: Option<Color>,
 }
 
 impl Surface {
@@ -37,6 +41,9 @@ impl Surface {
         list_number: None,
         rule: None,
         link_text: None,
+        info: None,
+        diagram_accent: None,
+        diagram_accent_text: None,
     };
 
     /// Fill terminal-default colours after drawing, including cells reset by `Clear`.

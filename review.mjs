@@ -278,7 +278,9 @@ export function createReviewCommand(context, options = {}) {
         ANNOTATE_MERMAID_BROWSER: options.browser ?? "Chrome",
       })
       if ((options.inheritTheme ?? context.options.inheritTheme) === true) {
-        env = await prepareTheme({ binary, theme: context.theme, directory, env, signal: controller.signal })
+        env = await prepareTheme({
+          binary, theme: context.theme, mode: context.themeMode, directory, env, signal: controller.signal,
+        })
       }
       // The reviewer writes "send" here when q or Ctrl+S quits with notes.
       const intentPath = path.join(directory, "send-intent")
