@@ -1,16 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.26.0 — Mermaid drawn as in OpenCode
 
+- Draw Mermaid flowcharts, sequence, state, Gantt, git graph and timeline
+  diagrams in the TUI with OpenCode's own terminal renderer (vendored from its
+  `packages/merman`, run with Node.js) in the host theme's diagram palette, so
+  they match the OpenCode conversation. Diagrams wider than the pane fall back
+  to the target outline.
+- Click a node, participant, labeled link or message in the drawing to comment
+  on it; notes highlight the drawn target. `D` lists every target under the
+  drawing and `Esc` hides the list.
 - Review nested Mermaid flowchart subgraphs, individual links in `&` groups, and
   labeled open links. Node feedback includes incoming and outgoing links and
   enclosing subgraphs; edge feedback includes shared subgraphs.
-- Draw Mermaid diagrams in the TUI with OpenCode's own terminal renderer (vendored
-  from `packages/merman`) and its theme palette, so they match the OpenCode
-  conversation. Diagrams wider than the pane fall back to the target outline. Click a node, participant or labeled link in the
-  drawing to comment on it; notes highlight the drawn target. `D` lists every target
-  under the drawing and `Esc` hides them.
-- Show `<br>` line breaks in Mermaid labels as ` / ` in TUI outlines and feedback.
+- Show `<br>` line breaks in Mermaid labels as ` / ` in outlines and feedback.
 
 ## 0.25.0 — Mermaid diagram review
 
