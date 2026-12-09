@@ -1,5 +1,24 @@
 # Releasing
 
+## 0.26.0 — Mermaid drawn as in OpenCode — 2026-12-09
+
+Mingjian compared the reviewer with the OpenCode conversation under Dracula and
+asked to ship. The TUI draws Mermaid with OpenCode's vendored `packages/merman`
+renderer (upstream `bed8b00`) through `scripts/mermaid-render.mjs` and Node.js,
+and drawn nodes, participants, labeled links and messages take comments.
+
+| Surface | Verified state |
+|---|---|
+| Source | [Rendering PR #36](https://github.com/nxxxsooo/open-annotate/pull/36) merged as `b99451b123690faaf5cc1ae9ae9aec38960a02b0`. [Release PR #37](https://github.com/nxxxsooo/open-annotate/pull/37) merged as `cf91a6cacead1a7bde899baa054ccd1f71212c55`, tagged `v0.26.0`. Browser protocol remains 13. |
+| Checks | `npm run check:tui`, 154 root Node tests and the package dry-run passed locally. CI passed for [PR #36](https://github.com/nxxxsooo/open-annotate/actions/runs/48256047098), [PR #37](https://github.com/nxxxsooo/open-annotate/actions/runs/48258845289), and the [tagged main commit](https://github.com/nxxxsooo/open-annotate/actions/runs/48260611821); the main run needed attempt 3 after two macOS arm64 jobs were cancelled with no runner assigned. |
+| Publish | [Trusted publish run 48267011720](https://github.com/nxxxsooo/open-annotate/actions/runs/48267011720) passed on its first attempt with signed provenance at [transparency log index 4306468791](https://search.sigstore.dev/?logIndex=4306468791). [GitHub Release v0.26.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.26.0). |
+| Registry | npm `latest` is `0.26.0` with the tagged `gitHead` and 100 files. The tarball contains all five native reviewers, `scripts/mermaid-render.mjs` and `vendor/merman/LICENSE`; its renderer drew a flowchart under Node and its darwin-arm64 reviewer reports `0.26.0`. |
+| Maintainer install | OpenCode resolves the main checkout at the tag; its rebuilt darwin-arm64 reviewer reports `0.26.0`. |
+
+The Paseo plugin still pins `@nxxxsooo/open-annotate@0.25.0`; its registry
+listing was not updated. The live OpenCode session, Chrome and Safari UIs were
+not exercised for this release.
+
 ## 0.25.0 — Mermaid diagram review — 2026-12-05
 
 | Surface | Verified state |
