@@ -181,7 +181,7 @@ Safari 扩展需用 Xcode 从源码构建（`npm run build:safari`、`npm run in
 - **批注类型**：按 `c` 写普通批注，按 `w` 加 `what?` 追问（[what? 批注](#what-notes)），按 `a` 标记赞成，按 `d` 请求删除。
 - **批注框**：Enter 保存，`Ctrl+S` 保存并发送，Esc 取消编辑。终端支持时可用 Shift+Enter 换行，也可以用 `Alt+Enter` 或 `Ctrl+J` 替代。上边框显示保存和发送提示，下边框显示取消和换行提示。
 - **快捷响应与复制**：存在选区时，Enter 记录 **Done**，`g` 记录 **Get**；Esc 取消选区，`y` 复制选中的原文（只选中而不按 `y` 不会覆盖剪贴板）。
-- **工具栏**：紧凑工具栏显示赞成、批注、**Done** 和 **Get**；`w`、`d`、`y` 仅通过键盘操作。在支持 Kitty graphics 的终端里如果想用自定义 PNG 工具栏图标，见[本地图片工具栏配置](tui/README.md#local-image-toolbar-trial)；未配置时默认显示 Unicode 图标。
+- **工具栏**：紧凑工具栏把全部七个预设都显示为按钮——赞成、批注、**Done**、**Get**，分隔线之后是 ❓ 没看懂、✗ 删掉、⧉ 复制。鼠标悬停会显示按钮名称和快捷键。在支持 Kitty graphics 的终端里如果想用自定义 PNG 工具栏图标，见[本地图片工具栏配置](tui/README.md#local-image-toolbar-trial)；未配置时默认显示 Unicode 图标。
 - **完成**：按 `q` 发送并返回。浏览界面下按 `Ctrl+C` 关闭审阅器，OpenCode 会问是否发送已保存的批注，AGY 直接退出不发送。`E` 和 `S` 也按 `[keys]` 配置发送。在 OpenCode 中确认发送相当于发出一条普通用户消息，就算切换过标签页也会在原会话继续执行。
 
 ### 中文及其他输入法

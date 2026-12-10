@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use super::compose::WRAP_WIDTH;
-use super::{App, BUTTONS, Focus, GUTTER, Geometry, Mode, TOOLBAR, Tool, glyph, label};
+use super::{App, Focus, GUTTER, Geometry, Mode, SEPARATOR, SEPARATOR_BEFORE, TOOLBAR, Tool, glyph, label};
 use crate::keys::Action;
 use crate::theme::palette;
 use crate::wrap::wrap_line;
@@ -300,20 +300,27 @@ impl App {
     }
 
     fn draw_toolbar(&mut self, frame: &mut Frame) {
-        let labels: Vec<String> = TOOLBAR[..BUTTONS].iter().map(|(g, ..)| format!(" {g} ")).collect();
         let doc = self.geometry.doc;
         if doc.width <= 1 || doc.height == 0 {
             return;
         }
-        let mut items = TOOLBAR.map(|_| Rect::default());
+        // Every glyph is a button; a muted one-cell rule parts the two groups.
+        let mut cells: Vec<(String, Option<usize>)> = Vec::with_capacity(TOOLBAR.len() + 1);
+        for (index, (glyph, ..)) in TOOLBAR.iter().enumerate() {
+            if index == SEPARATOR_BEFORE {
+                cells.push((SEPARATOR.to_owned(), None));
+            }
+            cells.push((format!(" {glyph} "), Some(index)));
+        }
         let (mut x, mut y, mut width) = (1, 0, 0);
-        for (label, item) in labels.iter().zip(items.iter_mut()) {
+        let mut rects: Vec<Rect> = Vec::with_capacity(cells.len());
+        for (label, _) in &cells {
             let w = (label.width() as u16).min(doc.width - 1);
             if x > 1 && x + w > doc.width {
                 x = 1;
                 y += 1;
             }
-            *item = Rect::new(x, y, w, 1);
+            rects.push(Rect::new(x, y, w, 1));
             x += w;
             width = width.max(x);
         }
@@ -321,19 +328,27 @@ impl App {
         frame.render_widget(Clear, rect);
         let buf = frame.buffer_mut();
         buf.set_style(rect, Style::new().bg(palette().toolbar_bg));
-        for ((label, tool), item) in labels.iter().zip(TOOLBAR.iter()).zip(items.iter_mut()) {
-            if item.y >= rect.height {
-                *item = Rect::default();
+        let mut items = TOOLBAR.map(|_| Rect::default());
+        for ((label, slot), cell) in cells.iter().zip(rects.iter_mut()) {
+            if cell.y >= rect.height {
                 continue;
             }
-            item.x += rect.x;
-            item.y += rect.y;
-            let style = Style::new().fg(tool_accent(tool.3)).bg(palette().toolbar_bg).bold();
-            buf.set_span(item.x, item.y, &Span::styled(label.as_str(), style), item.width);
+            cell.x += rect.x;
+            cell.y += rect.y;
+            let style = if let Some(index) = slot {
+                let Some(tool) = TOOLBAR.get(*index).map(|item| item.3) else { continue };
+                if let Some(item) = items.get_mut(*index) {
+                    *item = *cell;
+                }
+                Style::new().fg(tool_accent(tool)).bg(palette().toolbar_bg).bold()
+            } else {
+                Style::new().fg(palette().idle_fg).bg(palette().toolbar_bg)
+            };
+            buf.set_span(cell.x, cell.y, &Span::styled(label.as_str(), style), cell.width);
         }
-        let hovered = self.pointer.and_then(|point| {
-            items.iter().zip(TOOLBAR.iter()).take(BUTTONS).find(|(item, _)| item.contains(point.into()))
-        });
+        let hovered = self
+            .pointer
+            .and_then(|point| items.iter().zip(TOOLBAR.iter()).find(|(item, _)| item.contains(point.into())));
         if let Some((item, &(_, name, action, tool))) = hovered {
             let key = self.keys.hint(action);
             let tip = if key.is_empty() { format!(" {name} ") } else { format!(" {name} · {key} ") };
@@ -474,16 +489,10 @@ impl App {
         self.geometry.bubbles = bubbles;
     }
 
-    /// The selection's key help names only the actions without a toolbar button; the buttons
-    /// already show their own keys. `done` and `get` save acknowledgements; `Esc` dismisses.
+    /// The selection's footer names only how to leave it: every preset, including what?,
+    /// delete and copy, is a toolbar button whose key the hover tip shows.
     fn pending_help(&self) -> Vec<Option<String>> {
-        let key = |action, label| self.keys.labelled(action, label);
-        vec![
-            key(Action::What, "what?"),
-            key(Action::Delete, "delete"),
-            key(Action::Copy, "copy"),
-            key(Action::Back, "dismiss"),
-        ]
+        vec![self.keys.labelled(Action::Back, "dismiss")]
     }
 
     fn draw_footer(&mut self, frame: &mut Frame, mut area: Rect) {

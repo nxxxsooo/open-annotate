@@ -62,9 +62,9 @@ enum Tool {
     Get,
 }
 
-/// Toolbar items in display order: (glyph, name, key, tool). Only the first `BUTTONS` get a
-/// button, drawn as the glyph alone; hovering one shows its name and key. The rest are keys
-/// named in the footer help, so the floating bar stays four small buttons.
+/// Toolbar items in display order: (glyph, name, key, tool). Every item is a button, drawn
+/// as the glyph alone; hovering one shows its name and key. A muted rule parts the four
+/// presets from what?, delete and copy.
 const TOOLBAR: [(&str, &str, Action, Tool); 7] = [
     ("👍", "looks good", Action::LooksGood, Tool::Mark(Kind::LooksGood)),
     ("💬", "comment", Action::Comment, Tool::Mark(Kind::Comment)),
@@ -74,8 +74,10 @@ const TOOLBAR: [(&str, &str, Action, Tool); 7] = [
     ("✗", "delete", Action::Delete, Tool::Mark(Kind::Delete)),
     ("⧉", "copy", Action::Copy, Tool::Copy),
 ];
-/// How many leading toolbar items are buttons.
-const BUTTONS: usize = 4;
+/// The toolbar item the separator is drawn before: ❓, the first of the second group.
+const SEPARATOR_BEFORE: usize = 4;
+/// The one-cell rule between the toolbar's two groups; it is not a button.
+const SEPARATOR: &str = "│";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
