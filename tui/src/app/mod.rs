@@ -62,14 +62,14 @@ enum Tool {
     Get,
 }
 
-/// Toolbar items in display order: (glyph, label, key, tool). Only the first `BUTTONS` get a
-/// button, drawn as glyph plus key; the rest are keys named in the footer help, so the
-/// floating bar stays four small buttons.
+/// Toolbar items in display order: (glyph, name, key, tool). Only the first `BUTTONS` get a
+/// button, drawn as the glyph alone; hovering one shows its name and key. The rest are keys
+/// named in the footer help, so the floating bar stays four small buttons.
 const TOOLBAR: [(&str, &str, Action, Tool); 7] = [
-    ("👍", "", Action::LooksGood, Tool::Mark(Kind::LooksGood)),
-    ("💬", "", Action::Comment, Tool::Mark(Kind::Comment)),
-    ("✅", "", Action::Done, Tool::Done),
-    ("👌", "", Action::Get, Tool::Get),
+    ("👍", "looks good", Action::LooksGood, Tool::Mark(Kind::LooksGood)),
+    ("💬", "comment", Action::Comment, Tool::Mark(Kind::Comment)),
+    ("✅", "done", Action::Done, Tool::Done),
+    ("👌", "get", Action::Get, Tool::Get),
     ("❓", "what?", Action::What, Tool::What),
     ("✗", "delete", Action::Delete, Tool::Mark(Kind::Delete)),
     ("⧉", "copy", Action::Copy, Tool::Copy),
@@ -232,6 +232,8 @@ pub(crate) struct App {
     /// The last primary-button press, for double-click detection.
     last_click: Option<(std::time::Instant, u16, u16)>,
     geometry: Geometry,
+    /// Last mouse position, so a hovered toolbar button can show its name and key.
+    pointer: Option<(u16, u16)>,
     status: Option<String>,
     frame_ms: f64,
     frame_max_ms: f64,
@@ -305,6 +307,7 @@ impl App {
             prompts: Prompts::default(),
             last_click: None,
             geometry: Geometry::default(),
+            pointer: None,
             status: None,
             diagram_target: None,
             frame_ms: 0.0,

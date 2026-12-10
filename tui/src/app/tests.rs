@@ -492,6 +492,29 @@ fn key(code: KeyCode, modifiers: KeyModifiers) -> Event {
     Event::Key(KeyEvent::new(code, modifiers))
 }
 
+#[test]
+fn hovering_a_toolbar_button_names_it_and_its_key() {
+    let mut app = app(Box::new(Discard));
+    draw(&mut app);
+    app.handle_event(&click_at(5, 3)).expect("first click");
+    app.handle_event(&click_at(5, 3)).expect("second click");
+    let rows = draw(&mut app);
+    assert!(!rows.iter().any(|r| r.contains("looks good ·")), "no tip before hovering: {rows:?}");
+    let items = app.geometry.toolbar.expect("toolbar drawn");
+    for (index, tip) in [(0, "looks good · a"), (2, "done · enter"), (3, "get · g")] {
+        let item = items[index];
+        app.handle_event(&Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: item.x + 1,
+            row: item.y,
+            modifiers: KeyModifiers::NONE,
+        }))
+        .expect("hover");
+        let rows = draw(&mut app);
+        assert!(rows.iter().any(|r| r.contains(tip)), "missing {tip}: {rows:?}");
+    }
+}
+
 fn click_at(column: u16, row: u16) -> Event {
     Event::Mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
@@ -512,7 +535,7 @@ fn double_clicking_a_block_offers_the_toolbar_for_the_whole_block() {
     assert!(!rows.iter().any(|r| r.contains('👍')), "no toolbar after one click");
     app.handle_event(&click_at(col, row)).expect("second click");
     let rows = draw(&mut app);
-    assert!(rows.iter().any(|r| r.contains("(enter)")), "toolbar after a double-click: {rows:?}");
+    assert!(rows.iter().any(|r| r.contains("✅")), "toolbar after a double-click: {rows:?}");
     // The toolbar acts on the whole block: the 'a' key approves it.
     let placed_before = app.open.store.placed().len();
     app.handle_event(&key(KeyCode::Char('a'), KeyModifiers::NONE)).expect("approve");
@@ -528,10 +551,11 @@ fn the_toolbar_is_icon_buttons_and_the_other_actions_stay_in_the_help() {
     app.handle_event(&click_at(5, 3)).expect("first click");
     app.handle_event(&click_at(5, 3)).expect("second click");
     let rows = draw(&mut app);
-    let bar = rows.iter().find(|r| r.contains("(enter)")).expect("toolbar");
-    for button in ["👍", "💬", "✅", "👌", "(a)", "(c)", "(g)"] {
+    let bar = rows.iter().find(|r| r.contains("👍")).expect("toolbar");
+    for button in ["💬", "✅", "👌"] {
         assert!(bar.contains(button), "missing {button}: {bar:?}");
     }
+    assert!(!bar.contains('('), "buttons carry no key hints: {bar:?}");
     assert!(!rows.iter().any(|r| r.contains('❓') || r.contains('⧉')), "no extra buttons: {rows:?}");
     let footer = rows.last().expect("footer");
     for hint in ["w what?", "d delete", "y copy", "esc dismiss"] {
