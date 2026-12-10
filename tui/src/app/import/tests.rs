@@ -113,9 +113,11 @@ fn target_notes_export_what_the_interactive_reviewer_exports() {
     );
     let mut headless = open(FLOW);
     let identities: Vec<_> = headless.diagram_targets().iter().map(|target| target.identity()).collect();
-    assert_eq!(identities[..2], ["subgraph backend", "node A"]);
-    assert_eq!(identities.get(3).map(String::as_str), Some("edge A → D"));
-    imported_targets(&mut headless, &[0, 1, 3], &["G", "N", "E"]);
+    // The D list skips source-line targets, so the interactive notes below land on
+    // these indexes of the full target list.
+    assert_eq!(identities[..3], ["source", "subgraph backend", "node A"]);
+    assert_eq!(identities.get(4).map(String::as_str), Some("edge A → D"));
+    imported_targets(&mut headless, &[1, 2, 4], &["G", "N", "E"]);
 
     let feedback = headless.feedback();
     assert_eq!(feedback, interactive.feedback());
@@ -151,19 +153,26 @@ fn listed_targets_carry_index_block_line_kind_and_byte_range() {
     let (participant, participant_end) = range(SEQUENCE, "participant API as Public API");
     let (db, db_end) = range(SEQUENCE, "DB");
     let (message, message_end) = range(SEQUENCE, "API->>DB: fetch");
+    let (header, header_end) = range(SEQUENCE, "sequenceDiagram");
     assert_eq!(
         listed,
         json!([
-            { "index": 0, "block": 1, "line": 3, "label": "Public API", "kind": "node", "id": "API",
+            { "index": 0, "block": 1, "line": 2, "label": "", "kind": "source",
+              "start": header, "end": header_end },
+            { "index": 1, "block": 1, "line": 3, "label": "Public API", "kind": "node", "id": "API",
               "start": participant, "end": participant_end },
-            { "index": 1, "block": 1, "line": 4, "label": "DB", "kind": "node", "id": "DB",
+            { "index": 2, "block": 1, "line": 4, "label": "DB", "kind": "node", "id": "DB",
               "start": db, "end": db_end },
-            { "index": 2, "block": 1, "line": 4, "label": "fetch", "kind": "edge", "from": "API", "to": "DB",
+            { "index": 3, "block": 1, "line": 4, "label": "fetch", "kind": "edge", "from": "API", "to": "DB",
               "start": message, "end": message_end },
         ])
     );
     let text = serde_json::to_string(&crate::mermaid::listing(app.diagram_targets())).expect("json");
-    assert!(text.starts_with("[{\"index\":0,\"block\":1,\"line\":3,\"label\":\"Public API\",\"kind\":\"node\",\"id\":\"API\",\"start\":"));
+    assert!(
+        text.starts_with(
+            "[{\"index\":0,\"block\":1,\"line\":2,\"label\":\"\",\"kind\":\"source\",\"start\":"
+        )
+    );
     assert_eq!(
         serde_json::to_string(&crate::mermaid::listing(open("# Plain\n").diagram_targets())).expect("json"),
         "[]"

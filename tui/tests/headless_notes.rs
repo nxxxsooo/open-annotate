@@ -146,39 +146,51 @@ fn targets_lists_a_flowchart_with_a_subgraph_in_document_order() {
     assert_eq!(
         shape,
         [
-            (Some(0), "subgraph", "subgraph backend [Backend]"),
-            (Some(1), "node", "A[API]"),
-            (Some(2), "edge", "-->|Read| B"),
-            (Some(3), "node", "B"),
+            (Some(0), "source", "flowchart LR"),
+            (Some(1), "subgraph", "subgraph backend [Backend]"),
+            (Some(2), "node", "A[API]"),
+            (Some(3), "edge", "-->|Read| B"),
+            (Some(4), "node", "B"),
         ]
     );
     assert_eq!(
-        listed[0],
-        json!({ "index": 0, "block": 1, "line": 5, "label": "Backend", "kind": "subgraph", "id": "backend",
+        listed[1],
+        json!({ "index": 1, "block": 1, "line": 5, "label": "Backend", "kind": "subgraph", "id": "backend",
                 "start": FLOW.find("subgraph").expect("at"), "end": FLOW.find("subgraph").expect("at") + 26 })
     );
-    assert_eq!(listed[1]["id"], "A");
-    assert_eq!(listed[1]["label"], "API");
-    assert_eq!((listed[2]["from"].as_str(), listed[2]["to"].as_str()), (Some("A"), Some("B")));
-    assert_eq!(listed[2]["label"], "Read");
-    assert!(listed[2].get("id").is_none() && listed[1].get("from").is_none());
+    assert_eq!(listed[2]["id"], "A");
+    assert_eq!(listed[2]["label"], "API");
+    assert_eq!((listed[3]["from"].as_str(), listed[3]["to"].as_str()), (Some("A"), Some("B")));
+    assert_eq!(listed[3]["label"], "Read");
+    assert!(listed[3].get("id").is_none() && listed[2].get("from").is_none());
 }
 
 #[test]
 fn targets_lists_a_sequence_diagram_and_an_empty_document_prints_an_empty_array() {
     let scratch = Scratch::new("sequence-targets", SEQUENCE);
     let listed = targets(&scratch);
-    let (start, end) = byte_range(SEQUENCE, "participant API as Public API");
+    let (header, header_end) = byte_range(SEQUENCE, "sequenceDiagram");
     assert_eq!(
         listed[0],
-        json!({ "index": 0, "block": 1, "line": 5, "label": "Public API", "kind": "node", "id": "API",
+        json!({ "index": 0, "block": 1, "line": 4, "label": "", "kind": "source",
+                "start": header, "end": header_end })
+    );
+    let (start, end) = byte_range(SEQUENCE, "participant API as Public API");
+    assert_eq!(
+        listed[1],
+        json!({ "index": 1, "block": 1, "line": 5, "label": "Public API", "kind": "node", "id": "API",
                 "start": start, "end": end })
     );
     let kinds: Vec<_> =
         listed.iter().map(|t| (t["kind"].as_str().expect("kind"), text(SEQUENCE, t))).collect();
     assert_eq!(
         kinds,
-        [("node", "participant API as Public API"), ("node", "DB"), ("edge", "API->>DB: fetch")]
+        [
+            ("source", "sequenceDiagram"),
+            ("node", "participant API as Public API"),
+            ("node", "DB"),
+            ("edge", "API->>DB: fetch")
+        ]
     );
 
     let plain = Scratch::new("no-targets", "# Plain\n\nNo diagrams.\n");
@@ -219,7 +231,7 @@ fn target_notes_export_the_mermaid_lines_and_context_the_interactive_reviewer_wr
 
     let sequence = Scratch::new("sequence-notes", SEQUENCE);
     let data = sequence.data("data");
-    let out = import(&sequence, &data, &json!([{ "target": 2, "kind": "comment", "body": "why" }]));
+    let out = import(&sequence, &data, &json!([{ "target": 3, "kind": "comment", "body": "why" }]));
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(export(&sequence, &data).contains(
         "Mermaid block 1 · edge API → DB (“fetch”) · source line 6\nComment on: \"API->>DB: fetch\"\n> why"

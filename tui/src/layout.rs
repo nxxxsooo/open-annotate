@@ -87,7 +87,7 @@ impl Picture {
     fn set(&mut self, width: usize, drawing: Option<crate::mermaid::Drawing>) {
         self.width = width;
         self.drawn = drawing.map(|drawing| {
-            let hits = crate::mermaid::locate(&drawing.text, &self.diagram.targets);
+            let hits = crate::mermaid::locate(&drawing.text, &drawing.regions, &self.diagram);
             (drawing, hits)
         });
     }
@@ -125,6 +125,20 @@ impl RenderedBlock {
             .map(|row| (*row, 0))
             .or_else(|| self.hits.iter().find(|hit| hit.2 == index).map(|(row, cols, _)| (*row, cols.start)))
             .unwrap_or((self.first_row, 0))
+    }
+
+    /// The topmost row `index` is drawn on and its leftmost column there.
+    pub(crate) fn drawn_anchor(&self, index: usize) -> Option<(usize, usize)> {
+        self.hits
+            .iter()
+            .filter(|hit| hit.2 == index)
+            .min_by_key(|(row, cols, _)| (*row, cols.start))
+            .map(|(row, cols, _)| (*row, cols.start))
+    }
+
+    /// Whether a drawn target covers the cell.
+    pub(crate) fn drawn_at(&self, row: usize, col: usize) -> bool {
+        self.hits.iter().any(|(r, cols, _)| *r == row && cols.contains(&col))
     }
 
     /// Columns of `index` drawn on `row`.
@@ -340,7 +354,7 @@ impl DocLayout {
                     let mut message = 0;
                     for (index, target) in diagram.targets.iter().enumerate() {
                         if let Some(row) = diagram.outline(index, &mut message) {
-                            offsets.push(vec![Some(target.range.start); row.chars().count()]);
+                            offsets.push(diagram.outline_offsets(target, &row));
                             lines.push(Line::from(row));
                         }
                     }

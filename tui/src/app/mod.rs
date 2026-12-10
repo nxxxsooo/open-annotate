@@ -487,6 +487,18 @@ impl App {
         Ok(())
     }
 
+    /// Annotate what the toolbar is up for: a Mermaid target keeps its anchor, so the note
+    /// exports with the target's line and lights the drawn element.
+    fn annotate_pending(&mut self, pending: &Pending, kind: Kind, body: String) -> Result<()> {
+        let Some(target) = &pending.diagram else {
+            return self.annotate(pending.range.clone(), kind, body);
+        };
+        self.open.store.add_diagram(&self.open.doc, target, kind, body)?;
+        self.mark_unsent();
+        self.sync_tree_counts();
+        Ok(())
+    }
+
     /// Apply a toolbar action to the pending selection.
     fn act(&mut self, tool: Tool) -> Result<()> {
         let Some(pending) = self.pending.clone() else { return Ok(()) };
@@ -496,12 +508,12 @@ impl App {
                 self.compose = Compose::default();
             }
             Tool::Mark(kind @ (Kind::LooksGood | Kind::Delete)) => {
-                self.annotate(pending.range, kind, String::new())?;
+                self.annotate_pending(&pending, kind, String::new())?;
                 self.clear_selection();
                 self.status = Some(format!("{} saved", label(kind)));
             }
             Tool::What => {
-                self.annotate(pending.range, Kind::Comment, WHAT.to_owned())?;
+                self.annotate_pending(&pending, Kind::Comment, WHAT.to_owned())?;
                 self.clear_selection();
                 self.status = Some("what? saved".to_owned());
             }
@@ -516,7 +528,7 @@ impl App {
             }
             Tool::Done | Tool::Get => {
                 let body = if tool == Tool::Done { "done" } else { "get" };
-                self.annotate(pending.range, Kind::Comment, body.to_owned())?;
+                self.annotate_pending(&pending, Kind::Comment, body.to_owned())?;
                 self.clear_selection();
                 self.status = Some(format!("{body} saved"));
             }

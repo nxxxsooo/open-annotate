@@ -90,7 +90,7 @@ impl App {
             if let Some(target) = target {
                 self.select_diagram_target(target);
                 self.pending = pending.map(|mut p| {
-                    p.at = self.cursor;
+                    p.at = self.diagram_anchor(target);
                     p
                 });
             }

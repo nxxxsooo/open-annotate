@@ -300,7 +300,7 @@ impl App {
 
     fn diagram_key(&mut self, key: KeyEvent) -> Result<bool> {
         let diagrams = || self.open.doc.blocks.iter().filter_map(|b| b.diagram.as_ref());
-        if diagrams().next().is_none() || self.pending.is_some() {
+        if diagrams().next().is_none() || self.pending.as_ref().is_some_and(|p| p.diagram.is_none()) {
             return Ok(false);
         }
         let selected = self.open.doc.blocks.get(self.selected).and_then(|block| block.diagram.as_ref());
@@ -332,18 +332,40 @@ impl App {
             return Ok(false);
         };
         let targets = diagram.targets.len();
+        let first = diagram.targets.iter().position(|target| target.item != crate::mermaid::Item::Source);
         if key.code == KeyCode::Char('D') && matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
         {
             self.clear_selection();
             self.roam = false;
             self.set_diagram_view(DiagramView { source: false, outline: Some(self.selected) });
-            self.select_diagram_target(0);
+            self.select_diagram_target(first.unwrap_or(0));
             return Ok(true);
         }
         let Some(index) = self.diagram_target else { return Ok(false) };
-        match self.keys.action(&key, keys::DOCUMENT) {
-            Some(Action::Up) => self.select_diagram_target(index.saturating_sub(1)),
-            Some(Action::Down) => self.select_diagram_target((index + 1).min(targets - 1)),
+        let document = self.keys.action(&key, keys::DOCUMENT);
+        // Moving by keyboard shows no toolbar, but its keys act on the selected target.
+        if self.pending.is_none()
+            && document != Some(Action::Confirm)
+            && let Some(action) = self.keys.action(&key, keys::TOOLBAR)
+            && let Some(&(_, _, _, tool)) = TOOLBAR.iter().find(|item| item.2 == action)
+        {
+            self.pend_target(index, None);
+            self.act(tool)?;
+            if tool == Tool::Copy {
+                self.pending = None;
+            }
+            return Ok(true);
+        }
+        match document {
+            Some(action @ (Action::Up | Action::Down)) => {
+                let next =
+                    if action == Action::Up { index.saturating_sub(1) } else { (index + 1).min(targets - 1) };
+                let follow = self.pending.is_some();
+                self.select_diagram_target(next);
+                if follow {
+                    self.pend_target(next, None);
+                }
+            }
             Some(Action::Back) => {
                 self.clear_selection();
                 self.set_diagram_view(DiagramView { source: false, outline: None });
@@ -351,16 +373,28 @@ impl App {
                 self.status = None;
             }
             Some(Action::Confirm | Action::Comment) => {
-                let target = self.open.doc.blocks.get(self.selected).and_then(|block| block.diagram.as_ref());
-                if let Some(target) = target.and_then(|diagram| diagram.targets.get(index)).cloned() {
-                    self.pending =
-                        Some(Pending { range: target.range.clone(), at: self.cursor, diagram: Some(target) });
-                    self.act(Tool::Mark(Kind::Comment))?;
-                }
+                self.pend_target(index, None);
+                self.act(Tool::Mark(Kind::Comment))?;
             }
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// Where the toolbar for a selected target floats: above its topmost drawn row, or on
+    /// its list row while the target list is open.
+    pub(super) fn diagram_anchor(&self, index: usize) -> (usize, usize) {
+        let drawn = self.open.layout.blocks.get(self.selected).filter(|block| block.target_rows.is_empty());
+        drawn.and_then(|block| block.drawn_anchor(index)).unwrap_or(self.cursor)
+    }
+
+    /// Raise the toolbar for target `index` of the selected diagram, anchored at `at`.
+    fn pend_target(&mut self, index: usize, at: Option<(usize, usize)>) {
+        let target =
+            self.open.doc.blocks.get(self.selected).and_then(|b| b.diagram.as_ref()?.targets.get(index));
+        let at = at.unwrap_or_else(|| self.diagram_anchor(index));
+        self.pending =
+            target.map(|target| Pending { range: target.range.clone(), at, diagram: Some(target.clone()) });
     }
 
     fn set_diagram_view(&mut self, view: DiagramView) {
@@ -376,14 +410,18 @@ impl App {
         if let Some(target) = target
             && let Some(block) = self.open.layout.blocks.get(self.selected)
         {
-            let identity = target.identity();
+            let identity = match target.item {
+                crate::mermaid::Item::Source => format!("source line {}", target.line),
+                _ => target.identity(),
+            };
             self.diagram_target = Some(index);
             self.cursor = block.target_spot(index);
             self.ensure_cursor_visible();
             self.status = Some(format!(
-                "Mermaid target {} · {identity} · ↑/↓ choose · {} comment · {} exit",
+                "Mermaid target {} · {identity} · ↑/↓ choose · {} comment · {} looks good · {} exit",
                 index + 1,
                 self.keys.hint(Action::Comment),
+                self.keys.hint(Action::LooksGood),
                 self.keys.hint(Action::Back)
             ));
         }
@@ -520,11 +558,7 @@ impl App {
                 if !body.is_empty()
                     && let Some(pending) = self.pending.take()
                 {
-                    if let Some(target) = pending.diagram {
-                        self.annotate_diagram(&target, Kind::Comment, body)?;
-                    } else {
-                        self.annotate(pending.range, Kind::Comment, body)?;
-                    }
+                    self.annotate_pending(&pending, Kind::Comment, body)?;
                     self.status = Some("comment saved".into());
                 }
                 self.clear_selection();
@@ -582,6 +616,10 @@ impl App {
                 {
                     self.select_block(block);
                     self.select_diagram_target(index);
+                    // The toolbar floats above a drawn target, or on the list row clicked.
+                    let drawn = self.open.layout.blocks.get(block).filter(|b| b.drawn_at(pos.0, pos.1));
+                    let at = drawn.and_then(|b| b.drawn_anchor(index)).unwrap_or(pos);
+                    self.pend_target(index, Some(at));
                     return Ok(());
                 }
                 self.diagram_target = None;
