@@ -16,7 +16,7 @@ saved under the Mermaid anchor.
 | Checks | `npm run check:tui` (444 Rust tests), `npm run check` (165 Node tests, 95-file pack dry-run) and `npm run build:tui` passed locally; the built darwin-arm64 reviewer reports `0.27.0`. [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/48462890369) and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/48463432685) passed all eight jobs on the first attempt. |
 | Publish | [Trusted publish run 48464131130](https://github.com/nxxxsooo/open-annotate/actions/runs/48464131130) succeeded. npm `latest` is `0.27.0` with the tagged `gitHead` and signed provenance. [GitHub Release v0.27.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.27.0). |
 | Registry | npm `@nxxxsooo/open-annotate@latest` resolved to `0.27.0`. |
-| Maintainer install | OpenCode resolves the local checkout at the tag; its rebuilt darwin-arm64 reviewer reports `0.27.0`. |
+| Maintainer install | Main checkout at the tag rebuilt; its darwin-arm64 reviewer reports `0.27.0`. The live OpenCode entry currently resolves the desktop-gui worktree (reviewer `0.26.0`), so `/annotate` still runs the old build until the entry is pointed back. |
 
 The Paseo plugin still pins `@nxxxsooo/open-annotate@0.25.0`; its registry
 listing was not updated. Isolated tmux runs and snapshots verified the drawn
