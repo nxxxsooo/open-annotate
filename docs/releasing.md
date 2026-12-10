@@ -1,5 +1,23 @@
 # Releasing
 
+## 0.29.0 — Emoji toolbars with key hints — 2026-12-10
+
+Mingjian compared the TUI sticker toolbar with the desktop panel's emoji, chose
+the universal emoji for both and asked to ship. The TUI drops the local
+toolbar-image trial and its `[ui] toolbar_image*` keys; the desktop toolbar
+shows each preset's key beside its glyph.
+
+| Surface | Verified state |
+|---|---|
+| Source | [Change PR #40](https://github.com/nxxxsooo/open-annotate/pull/40) merged as `dca15540b9fdd4a90ad725a85667b2f7ce5b1677`. [Release PR #41](https://github.com/nxxxsooo/open-annotate/pull/41) merged as `95cc2f003b3162a29f9d57d7f669808425b37114`, tagged `v0.29.0`. Browser protocol remains 13. |
+| Checks | `npm run check:tui`, `npm run check` (194 Node tests, 101-file pack dry-run), Paseo tests (23), GUI unit tests (23) and `npm run test:gui` (17 steps; one earlier run timed out on the Mermaid step during a concurrent TUI build and passed on rerun). CI passed all jobs for [PR #40](https://github.com/nxxxsooo/open-annotate/actions/runs/48511732574), [PR #41](https://github.com/nxxxsooo/open-annotate/actions/runs/48512883124) and the [tagged main commit](https://github.com/nxxxsooo/open-annotate/actions/runs/48514736418). |
+| Publish | [Trusted publish run 48514751639](https://github.com/nxxxsooo/open-annotate/actions/runs/48514751639) succeeded with signed provenance at [transparency log index 4328792853](https://search.sigstore.dev/?logIndex=4328792853). [GitHub Release v0.29.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.29.0). The tarball took several minutes to become installable. |
+| Registry | npm `latest` is `0.29.0` with the tagged `gitHead`, 106 files. |
+| Maintainer install | `opencode plugin update` then `opencode reload`; the plugin list reports `0.29.0` and the bundled darwin-arm64 reviewer reports `0.29.0`. The three `toolbar_image*` keys were removed from the maintainer's `tui.toml`, which the new reviewer reads without error. |
+
+The Paseo plugin still pins `@nxxxsooo/open-annotate@0.25.0`. No live model
+turn, daily Chrome profile or installed Safari UI was exercised.
+
 ## 0.28.0 — Review replies and documents in OpenCode Desktop — 2026-12-10
 
 Mingjian tried the desktop side-panel review, approved it, and asked to ship it
