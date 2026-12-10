@@ -5,7 +5,6 @@ import { promisify } from "node:util";
 import type { ReviewTheme } from "../shared/review.ts";
 
 const execute = promisify(execFile);
-const toolbarKeys = /^toolbar_(?:images|image_protocol|image_cell_size)\s*=/;
 const markdownKeys = /^(?:heading|code|link|link-text|quote|strong|emphasis|list-item|list-number|rule)\s*=/;
 
 function hex(value: string, role: string, background?: string) {
@@ -73,7 +72,7 @@ export function rewriteConfig(normalized: string, chrome?: Record<string, string
   if (marker < 0 || uiStart < 0 || uiEnd < 0 || uiEnd > marker) {
     throw new Error("Annotate TUI did not return its UI and color configuration.");
   }
-  const ui = normalized.slice(uiStart, uiEnd).split("\n").filter((line) => !toolbarKeys.test(line));
+  const ui = normalized.slice(uiStart, uiEnd).split("\n");
   const preserved = chrome ? normalized.slice(marker + "\n[colors]\n".length).trim().split("\n").filter((line) => {
     const role = line.split("=")[0].trim();
     // Omitting Markdown overrides selects the reviewer's built-in palette for this mode.
@@ -95,8 +94,8 @@ export async function prepareReviewTheme(
   await writeFile(filename, rewriteConfig(await config(themedEnv), colors), { mode: 0o600 });
   const result = { ...themedEnv, PLANNOTATOR_TUI_CONFIG: filename };
   const effective = (await config(result)).split("\n");
-  if (effective.some((line) => toolbarKeys.test(line)) || !effective.includes(`theme = "${mode}"`)) {
-    throw new Error("Annotate TUI did not apply the Paseo theme and text toolbar.");
+  if (!effective.includes(`theme = "${mode}"`)) {
+    throw new Error("Annotate TUI did not apply the Paseo theme.");
   }
   for (const [role, value] of Object.entries(colors ?? {})) {
     if (!effective.includes(`${role} = "${value}"`)) {

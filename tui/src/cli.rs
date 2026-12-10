@@ -385,10 +385,7 @@ fn interactive(path: &PathBuf) -> Result<()> {
 pub(crate) fn run_ui(build: impl FnOnce(usize) -> Result<App>) -> Result<()> {
     // Settle the palette before the screen is ours: the background-colour query talks to
     // the terminal directly, and it must not race the alternate screen or the event loop.
-    // In particular, an invalid image opt-in must not silently become Unicode artwork.
     let config = Config::load()?;
-    let toolbar_images =
-        crate::toolbar_images::ToolbarImages::from_runtime(&config.ui)?.map(std::rc::Rc::new);
     crate::theme::install(
         crate::theme::resolve(|key| std::env::var(key).ok(), config.ui.theme, crate::theme::detect)?,
         &config.colors,
@@ -411,23 +408,19 @@ pub(crate) fn run_ui(build: impl FnOnce(usize) -> Result<App>) -> Result<()> {
         build(width).and_then(|mut app| {
             app.keys = config.keys;
             app.ui = config.ui;
-            app.toolbar_images.clone_from(&toolbar_images);
             app.prompts = config.prompts;
             app.send_intent = crate::app::host::send_intent();
             app.input_source = crate::app::input_source::InputSource::from_env();
             event_loop(&mut terminal, app)
         })
     })();
-    // The normal Ratatui diff owns visible placements. Free the cached virtual images
-    // on both success and errors, through the same backend, before leaving its screen.
-    let cleanup = toolbar_images.as_ref().map_or(Ok(()), |images| images.cleanup(terminal.backend_mut()));
     if shift_enter {
         let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
     }
     let _ = execute!(stdout(), DisableBracketedPaste);
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
-    result.and(cleanup.context("freeing toolbar images"))
+    result
 }
 
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Result<()> {
