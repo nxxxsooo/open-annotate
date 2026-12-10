@@ -568,6 +568,7 @@ impl App {
     }
 
     fn mouse(&mut self, mouse: MouseEvent) -> Result<()> {
+        self.pointer = Some((mouse.column, mouse.row));
         match mouse.kind {
             MouseEventKind::ScrollDown if self.in_tree(mouse.column, mouse.row) => self.tree_scroll_by(3),
             MouseEventKind::ScrollUp if self.in_tree(mouse.column, mouse.row) => self.tree_scroll_by(-3),

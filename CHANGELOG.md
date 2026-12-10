@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Toolbar buttons show only their glyph in both the TUI and the desktop panel.
+  Hovering a button names it and its key; the TUI draws that tip above the bar.
+
 ## 0.29.0 — Emoji toolbars with key hints
 
 - Remove the local toolbar-image trial: the TUI toolbar always draws the emoji

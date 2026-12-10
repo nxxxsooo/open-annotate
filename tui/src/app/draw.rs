@@ -300,15 +300,7 @@ impl App {
     }
 
     fn draw_toolbar(&mut self, frame: &mut Frame) {
-        let labels: Vec<String> = TOOLBAR[..BUTTONS]
-            .iter()
-            .map(|(g, l, a, _)| {
-                let key = self.keys.hint(*a);
-                let key = if key.is_empty() { String::new() } else { format!(" ({key})") };
-                let label = if l.is_empty() { String::new() } else { format!(" {l}") };
-                format!(" {g}{label}{key} ")
-            })
-            .collect();
+        let labels: Vec<String> = TOOLBAR[..BUTTONS].iter().map(|(g, ..)| format!(" {g} ")).collect();
         let doc = self.geometry.doc;
         if doc.width <= 1 || doc.height == 0 {
             return;
@@ -338,6 +330,21 @@ impl App {
             item.y += rect.y;
             let style = Style::new().fg(tool_accent(tool.3)).bg(palette().toolbar_bg).bold();
             buf.set_span(item.x, item.y, &Span::styled(label.as_str(), style), item.width);
+        }
+        let hovered = self.pointer.and_then(|point| {
+            items.iter().zip(TOOLBAR.iter()).take(BUTTONS).find(|(item, _)| item.contains(point.into()))
+        });
+        if let Some((item, &(_, name, action, tool))) = hovered {
+            let key = self.keys.hint(action);
+            let tip = if key.is_empty() { format!(" {name} ") } else { format!(" {name} · {key} ") };
+            let width = (tip.width() as u16).min(doc.width);
+            let y =
+                if rect.y > doc.y { rect.y - 1 } else { rect.bottom().min(doc.bottom().saturating_sub(1)) };
+            let x = item.x.min(doc.right().saturating_sub(width));
+            let tip_rect = Rect::new(x, y, width, 1);
+            frame.render_widget(Clear, tip_rect);
+            let style = Style::new().fg(palette().toolbar_bg).bg(tool_accent(tool));
+            frame.buffer_mut().set_span(x, y, &Span::styled(tip.as_str(), style), width);
         }
         self.geometry.toolbar = Some(items);
     }

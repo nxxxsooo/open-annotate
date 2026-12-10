@@ -294,7 +294,7 @@ try {
   step("/annotate opens the latest reply as a side-panel tab")
 
   await select("bold paragraph with code")
-  assert.equal(await page.$eval("[data-annotate-toolbar]", bar => bar.textContent), "👍a💬c✅↵👌g❓w✗d⧉y")
+  assert.equal(await page.$eval("[data-annotate-toolbar]", bar => bar.textContent), "👍💬✅👌❓✗⧉")
   await shot("presets")
   await preset("copy")
   await toast("Copied 30 characters")
