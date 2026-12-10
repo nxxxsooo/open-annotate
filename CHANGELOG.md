@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.29.2 — Seven TUI toolbar buttons
 
 - The TUI toolbar shows all seven presets like the desktop panel: ❓ what?, ✗ delete
   and ⧉ copy join as buttons after a separator.
