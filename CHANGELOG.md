@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.27.0 — Comment on every Mermaid node and statement
 
 - Comment on every node and every statement of a Mermaid diagram from the drawn
   view. The renderer script reports where it draws each flowchart, sequence and
