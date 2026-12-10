@@ -1,5 +1,29 @@
 # Releasing
 
+## 0.28.0 — Review replies and documents in OpenCode Desktop — 2026-12-10
+
+Mingjian tried the desktop side-panel review, approved it, and asked to ship it
+as the formal installation. `/annotate`, `/annotate-file`, `/annotate-pick`
+and `/annotate-selection` open a side-panel tab drawn by OpenCode's own
+Markdown renderer; selected text and clicked Mermaid targets take the
+reviewer's presets, and Send delivers the reviewer's own feedback text to the
+session the review was opened from. Includes the 0.26.0 drawn renderer and the
+0.27.0 every-node-and-statement targets (no Mermaid work was left out).
+
+| Surface | Verified state |
+|---|---|
+| Source | [Review PR #39](https://github.com/nxxxsooo/open-annotate/pull/39) merged as `0c673d186ea3a057caf30b3a7456a729046803e`, tagged `v0.28.0`. Browser protocol remains 13. |
+| Checks | `npm run check:tui` (458 Rust tests), `npm run check` (194 Node tests, 106-file pack dry-run), `npm run test:gui` (17 steps) and `npm run build:tui` passed on the branch; the built darwin-arm64 reviewer reports `0.28.0`. [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/48467445113) and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/48468186529) passed all eight jobs on the first attempt. |
+| Publish | [Trusted publish run 48469461201](https://github.com/nxxxsooo/open-annotate/actions/runs/48469461201) succeeded. npm `latest` is `0.28.0` with the tagged `gitHead` and signed provenance at [transparency log index 4323347467](https://search.sigstore.dev/?logIndex=4323347467). [GitHub Release v0.28.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.28.0). The tarball took a few minutes to become installable after the PUT. |
+| Registry | npm `@nxxxsooo/open-annotate@latest` resolved to `0.28.0`. |
+| Maintainer install | The live OpenCode entry was pointed back from the desktop-gui worktree to `@nxxxsooo/open-annotate@latest`; after `opencode reload` the service installed `0.28.0` (bundled darwin-arm64 reviewer reports `0.28.0`, plugin active with server, TUI and GUI parts). Published-package TUI smoke passed its review round trips and stopped at the blank-session model variant assertion, the same known base failure recorded for 0.25.0. |
+
+The Paseo plugin still pins `@nxxxsooo/open-annotate@0.25.0`; its registry
+listing was not updated. The desktop panel was additionally verified in an
+isolated OpenCode Desktop 2.5.1 copy (own data, no model turn). No live model
+turn, daily Chrome profile or installed Safari UI was exercised for this
+release.
+
 ## 0.27.0 — Comment on every Mermaid node and statement — 2026-12-10
 
 Mingjian tried the dev build in OpenCode and Herdr, asked for the floating
