@@ -501,7 +501,9 @@ fn hovering_a_toolbar_button_names_it_and_its_key() {
     let rows = draw(&mut app);
     assert!(!rows.iter().any(|r| r.contains("looks good ·")), "no tip before hovering: {rows:?}");
     let items = app.geometry.toolbar.expect("toolbar drawn");
-    for (index, tip) in [(0, "looks good · a"), (2, "done · enter"), (3, "get · g")] {
+    for (index, tip) in
+        [(0, "looks good · a"), (2, "done · enter"), (3, "get · g"), (5, "delete · d"), (6, "copy · y")]
+    {
         let item = items[index];
         app.handle_event(&Event::Mouse(MouseEvent {
             kind: MouseEventKind::Moved,
@@ -545,21 +547,24 @@ fn double_clicking_a_block_offers_the_toolbar_for_the_whole_block() {
 }
 
 #[test]
-fn the_toolbar_is_icon_buttons_and_the_other_actions_stay_in_the_help() {
+fn the_toolbar_shows_all_seven_presets_and_the_footer_only_offers_dismiss() {
     let mut app = app(Box::new(Discard));
     draw(&mut app);
     app.handle_event(&click_at(5, 3)).expect("first click");
     app.handle_event(&click_at(5, 3)).expect("second click");
     let rows = draw(&mut app);
     let bar = rows.iter().find(|r| r.contains("👍")).expect("toolbar");
-    for button in ["💬", "✅", "👌"] {
+    for button in ["💬", "✅", "👌", "❓", "✗", "⧉"] {
         assert!(bar.contains(button), "missing {button}: {bar:?}");
     }
+    let (get, rule, what) =
+        (bar.find("👌").expect("get"), bar.find('│').expect("separator"), bar.find('❓').expect("what?"));
+    assert!(get < rule && rule < what, "a separator parts the two groups: {bar:?}");
     assert!(!bar.contains('('), "buttons carry no key hints: {bar:?}");
-    assert!(!rows.iter().any(|r| r.contains('❓') || r.contains('⧉')), "no extra buttons: {rows:?}");
     let footer = rows.last().expect("footer");
-    for hint in ["w what?", "d delete", "y copy", "esc dismiss"] {
-        assert!(footer.contains(hint), "help misses {hint}: {footer:?}");
+    assert!(footer.contains("esc dismiss"), "help misses dismiss: {footer:?}");
+    for gone in ["what?", "delete", "copy"] {
+        assert!(!footer.contains(gone), "footer still names {gone}: {footer:?}");
     }
 }
 
@@ -592,7 +597,7 @@ fn copying_is_an_explicit_pending_action_that_keeps_the_selection() {
     app.handle_event(&click_at(col, row)).expect("first click");
     app.handle_event(&click_at(col, row)).expect("second click");
     let rows = draw(&mut app);
-    assert!(rows.iter().any(|r| r.contains("y copy")), "the help names copy: {rows:?}");
+    assert!(rows.iter().any(|r| r.contains('⧉')), "the toolbar carries copy: {rows:?}");
     assert_eq!(app.status, None, "selecting alone copies nothing");
     let placed_before = app.open.store.placed().len();
     app.handle_event(&key(KeyCode::Char('y'), KeyModifiers::NONE)).expect("copy");
@@ -600,6 +605,30 @@ fn copying_is_an_explicit_pending_action_that_keeps_the_selection() {
     assert_eq!(app.status.as_deref(), Some("clipboard unavailable"));
     assert!(app.pending.is_some(), "the selection stays for annotating");
     assert_eq!(app.open.store.placed().len(), placed_before, "copying saves no annotation");
+}
+
+#[test]
+fn the_delete_and_copy_buttons_act_like_their_keys() {
+    let mut app = app(Box::new(Discard));
+    draw(&mut app);
+    app.handle_event(&click_at(5, 3)).expect("first click");
+    app.handle_event(&click_at(5, 3)).expect("second click");
+    draw(&mut app);
+    let delete = app.geometry.toolbar.expect("toolbar drawn")[5];
+    app.handle_event(&click_at(delete.x, delete.y)).expect("delete button");
+    assert_eq!(app.status.as_deref(), Some("delete this saved"));
+    assert!(app.pending.is_none(), "the delete button closes the toolbar");
+    assert_eq!(app.open.store.placed().last().expect("saved note").kind(), Kind::Delete);
+
+    app.handle_event(&click_at(5, 3)).expect("first click");
+    app.handle_event(&click_at(5, 3)).expect("second click");
+    draw(&mut app);
+    let copy = app.geometry.toolbar.expect("toolbar drawn")[6];
+    let placed_before = app.open.store.placed().len();
+    app.handle_event(&click_at(copy.x, copy.y)).expect("copy button");
+    assert_eq!(app.status.as_deref(), Some("clipboard unavailable"));
+    assert!(app.pending.is_some(), "copy leaves the selection for annotating");
+    assert_eq!(app.open.store.placed().len(), placed_before, "copy saves no annotation");
 }
 
 #[test]

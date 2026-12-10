@@ -175,7 +175,7 @@ Numbered `/annotate N`, `/annotate-last`, and `/annotate-web` are retired. Use `
 - **Annotate**: press `c` to comment, `w` for `what?` ([what? notes](#what-notes)), `a` to approve, or `d` to request deletion.
 - **Comment box**: Enter saves, `Ctrl+S` saves and sends, and Esc cancels editing. Use `Shift+Enter` for a new line where the terminal reports it, or `Alt+Enter` or `Ctrl+J` as fallbacks. The box itself shows no key hints.
 - **React or copy**: With a selection waiting, Enter records **Done** and `g` records **Get**. Esc dismisses the selection, and `y` copies the selected source without overwriting the clipboard on select.
-- **Toolbar**: the compact toolbar shows approve, comment, **Done**, and **Get**. `w`, `d`, and `y` are keyboard-only. For user-supplied PNG toolbar artwork in Kitty-graphics terminals, see [local image-toolbar configuration](tui/README.md#local-image-toolbar-trial); unconfigured terminals keep Unicode icons.
+- **Toolbar**: the compact toolbar shows all seven presets as buttons — approve, comment, **Done**, **Get**, then ❓ what?, ✗ delete, and ⧉ copy after a separator. Hovering a button names it and its key. For user-supplied PNG toolbar artwork in Kitty-graphics terminals, see [local image-toolbar configuration](tui/README.md#local-image-toolbar-trial); unconfigured terminals keep Unicode icons.
 - **Finish**: press `q` to send and return. While browsing, `Ctrl+C` closes the reviewer; OpenCode asks whether to send saved notes, and AGY closes without sending. `E` and `S` also send per `[keys]`. In OpenCode, confirming sends a normal user prompt and resumes the original session even if you switch tabs.
 
 ### Chinese and other input methods

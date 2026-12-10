@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.2 — Seven TUI toolbar buttons
+
+- The TUI toolbar shows all seven presets like the desktop panel: ❓ what?, ✗ delete
+  and ⧉ copy join as buttons after a separator.
+
 ## 0.29.1 — Toolbar names on hover
 
 - Toolbar buttons show only their glyph in both the TUI and the desktop panel.
