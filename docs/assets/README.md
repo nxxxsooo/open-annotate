@@ -3,7 +3,7 @@
 ## OpenCode Desktop capture (feat/desktop-gui, 2026-12-10)
 
 - `desktop-review-20261210.webp`: the review panel beside a conversation in OpenCode
-  Desktop 2.5.1 (Electron 44.9.1), default dark theme, 2000 × 1393. Eight notes on the
+  Desktop 2.5.1 (Electron 44.9.1), default dark theme, 2584 × 1800. Eight notes on the
   synthetic `tests/fixtures/gui-reply.md` reply: six text presets and two drawn Mermaid
   targets, before Send. Captured over CDP from an isolated copy of the app
   (`OPENCODE_DESKTOP_TEST_ROOT` data, its own server port, no model turn). Mingjian chose it
