@@ -1,5 +1,28 @@
 # Releasing
 
+## 0.27.0 — Comment on every Mermaid node and statement — 2026-12-10
+
+Mingjian tried the dev build in OpenCode and Herdr, asked for the floating
+toolbar on a clicked target instead of a shortcut, tried that, and approved
+shipping. Every Mermaid node and every statement is annotatable from the drawn
+TUI view: exact hit regions for flowcharts, sequences and states, state-diagram
+targets with context, a source-line target for every other statement of any
+diagram kind, and the toolbar raising above a clicked target with every action
+saved under the Mermaid anchor.
+
+| Surface | Verified state |
+|---|---|
+| Source | [Release PR #38](https://github.com/nxxxsooo/open-annotate/pull/38) merged as `b2205d22317d2a22f9e3b643558717b1657f26b6`, tagged `v0.27.0`. Browser protocol remains 13. |
+| Checks | `npm run check:tui` (444 Rust tests), `npm run check` (165 Node tests, 95-file pack dry-run) and `npm run build:tui` passed locally; the built darwin-arm64 reviewer reports `0.27.0`. [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/48462890369) and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/48463432685) passed all eight jobs on the first attempt. |
+| Publish | [Trusted publish run 48464131130](https://github.com/nxxxsooo/open-annotate/actions/runs/48464131130) succeeded. npm `latest` is `0.27.0` with the tagged `gitHead` and signed provenance. [GitHub Release v0.27.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.27.0). |
+| Registry | npm `@nxxxsooo/open-annotate@latest` resolved to `0.27.0`. |
+| Maintainer install | Main checkout at the tag rebuilt; its darwin-arm64 reviewer reports `0.27.0`. The live OpenCode entry currently resolves the desktop-gui worktree (reviewer `0.26.0`), so `/annotate` still runs the old build until the entry is pointed back. |
+
+The Paseo plugin still pins `@nxxxsooo/open-annotate@0.25.0`; its registry
+listing was not updated. Isolated tmux runs and snapshots verified the drawn
+view, the `D` list and the toolbar; no live model turn, daily Chrome profile or
+installed Safari UI was exercised for this release.
+
 ## 0.26.0 — Mermaid drawn as in OpenCode — 2026-12-09
 
 Mingjian compared the reviewer with the OpenCode conversation under Dracula and
