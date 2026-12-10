@@ -14,6 +14,7 @@
 | 宿主 | 审阅内容 | 入口 | 从这里开始 |
 |---|---|---|---|
 | OpenCode（内置 TUI） | AI 回复、Markdown、文本与配置文件 | `/annotate`、`/annotate-file`、`/annotate-pick`、`/annotate-selection` | [OpenCode 安装](#opencode) |
+| OpenCode Desktop（侧边面板） | AI 回复、Markdown、文本与配置文件 | 同样的四个命令，或 **+** → **批注回复或文档** | [OpenCode Desktop](#opencode-desktop) |
 | Antigravity CLI (AGY) | AGY 回复、Markdown、网页 | `/annotate`（hook 或 `annotate` skill）、`agy-annotate` | [AGY 安装](#antigravity-cli-agy) |
 | Herdr / Herdr.app | agent 回复、文件、窗格终端输出 | `prefix+a`（`annotate.review`）、`annotate-tui herdr`、Herdr.app peek 或窗格 | [Herdr](#herdr) |
 | Paseo | agent 回复、本地文档 | `/annotate`、`/annotate <file>`、Command Center | [Paseo](#paseo) |
@@ -191,6 +192,22 @@ Safari 扩展需用 Xcode 从源码构建（`npm run build:safari`、`npm run in
 - 打开批注框或编辑框时会切回你的写作输入法，关闭后恢复之前的输入源。
 - 在插件 `options` 中设置 `"inputSource": false` 可关闭该切换，或者指定一个支持 `input-source current|select|ascii` 的其他辅助程序路径。
 - 输入法开着时，也可以直接按 `Ctrl+E` 进入编辑。
+
+<a id="opencode-desktop"></a>
+
+## OpenCode Desktop
+
+OpenCode Desktop 2.5+ 会从全局 `opencode.json(c)` 的同一条配置加载插件的 GUI 部分，不需要另外安装。OpenCode 把 GUI 插件接口标为实验性，之后的 OpenCode 版本可能要求插件跟着更新。已在 OpenCode 2.5.1 上验证。
+
+`/annotate`、`/annotate <路径>`、`/annotate-file [关键词]`、`/annotate-pick` 和 `/annotate-selection` 会在会话的侧边面板里打开一个审阅标签页，内容由 OpenCode 自己的 Markdown 渲染器绘制。文档是打开标签页时的快照。
+
+- **选中并批注**：拖动选中文字，再点预设或按对应的键：👍 `a` 认可，💬 `c` 评论，✅ `Enter` 已完成，👌 `g` 收到，❓ `w` 没看懂，✗ `d` 删掉，⧉ `y` 复制选中的原文。Esc 取消选区。评论框里 Enter 保存，Shift+Enter 换行，`Ctrl+S` 或 `Cmd+S` 保存并发送，Esc 取消。
+- **图表**：点击绘制出来的 Mermaid 节点、子图、连线、连线标签、参与者或消息，就可以用同样的预设批注这个目标。
+- **批注列表**：文档旁的列表按文档顺序给批注编号。点一条会滚动到它的高亮处，悬停可以编辑或移除。
+- **发送**：**Send N** 把未发送的批注送回打开审阅的那个会话，文本与终端审阅器发送的一致，并以 `steer` / `resume: true` 让该会话继续。已发送的批注保留并变淡；编辑过的批注算作新批注。**⋯** → **Copy feedback** 只复制同样的文本。
+- **恢复**：关闭标签页不会丢掉未发送的批注。再次打开同一条回复或同一版本的文档会恢复它们，重启应用后也一样。
+
+桌面面板不含网页批注：在桌面端运行 `/annotate <url-or-html>` 会提示改用终端客户端和浏览器扩展。长回复自动审阅（`autoAnnotate`）只在终端客户端生效。会话在远程服务器上时，需要在那台服务器的 `opencode.json(c)` 里也加上本插件。
 
 ## Herdr
 

@@ -1,12 +1,13 @@
 {
   "name": "@nxxxsooo/open-annotate",
   "version": "0.26.0",
-  "description": "Unofficial OpenCode annotation plugin: review AI replies and Markdown with a bundled terminal reviewer; annotate webpages with the browser companion.",
+  "description": "Unofficial OpenCode annotation plugin: review AI replies and Markdown in a bundled terminal reviewer or the OpenCode Desktop side panel; annotate webpages with the browser companion.",
   "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./server.ts",
-    "./tui": "./tui.ts"
+    "./tui": "./tui.ts",
+    "./gui-experimental": "./gui/dist/gui-experimental.cjs"
   },
   "bin": {
     "annotate-tui": "./tui/run.mjs",
@@ -25,7 +26,9 @@
     "check": "node scripts/verify-tui.mjs && node --check review.mjs && npm test && npm pack --dry-run",
     "prepack": "node scripts/verify-tui.mjs",
     "prepublishOnly": "node scripts/verify-tui.mjs --all && npm run check",
-    "build:mermaid": "bun scripts/build-mermaid.ts"
+    "build:mermaid": "bun scripts/build-mermaid.ts",
+    "build:gui": "npm run build --prefix gui",
+    "test:gui": "npm run build:gui && node tests/gui.mjs"
   },
   "files": [
     "tui.ts",
@@ -36,6 +39,12 @@
     "tui/README.md",
     "server.ts",
     "delivery.mjs",
+    "document.mjs",
+    "files.mjs",
+    "replies.mjs",
+    "review-rpc.mjs",
+    "review-server.mjs",
+    "gui/dist/gui-experimental.cjs",
     "review.mjs",
     "auto-review.mjs",
     "configuration.mjs",

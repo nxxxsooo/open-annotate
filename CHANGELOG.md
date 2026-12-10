@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- Review replies and local documents in OpenCode Desktop 2.5+: `/annotate`,
+  `/annotate-file`, `/annotate-pick` and `/annotate-selection` open a side-panel
+  tab drawn by OpenCode's Markdown renderer. Selected text and clicked Mermaid
+  targets take the reviewer's presets (looks good, comment, done, get, what?,
+  delete, copy), and **Send** delivers the same feedback text as the terminal
+  reviewer to the session the review was opened from. Closed tabs keep unsent
+  notes.
+- `annotate-tui --import <file> <notes.json>` stores notes by source range or
+  Mermaid target, and `annotate-tui --targets <file>` lists a document's Mermaid
+  targets as JSON.
+- Fix feedback headings such as `lines 4–1` for a note that ends in a
+  multi-byte character, for example Chinese text.
+- `/annotate-file` without a query lists files again on OpenCode 2.5, whose
+  file search returns nothing for an empty query.
+
 ## 0.26.0 — Mermaid drawn as in OpenCode
 
 - Draw Mermaid flowcharts, sequence, state, Gantt, git graph and timeline

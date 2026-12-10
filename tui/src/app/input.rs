@@ -521,9 +521,7 @@ impl App {
                     && let Some(pending) = self.pending.take()
                 {
                     if let Some(target) = pending.diagram {
-                        self.open.store.add_diagram(&self.open.doc, &target, body)?;
-                        self.mark_unsent();
-                        self.sync_tree_counts();
+                        self.annotate_diagram(&target, Kind::Comment, body)?;
                     } else {
                         self.annotate(pending.range, Kind::Comment, body)?;
                     }

@@ -12,6 +12,16 @@ routing, native messaging and captured-session feedback delivery.
 - Native reviewer: `tui/`; build with `npm run build:tui`, verify with `npm run check:tui`.
 - Server entry: `server.ts` registers configuration so the single `opencode.json(c)`
   entry continues to supply plugin options to the TUI on OpenCode 2.2.
+- Desktop panel: `gui/` (Solid, OpenCode's experimental `./gui-experimental` part) with its
+  own `package.json`; the root package stays free of `@opencode/plugin`. After changing
+  `gui/` or a module it imports (`replies.mjs`, `delivery.mjs`, `files.mjs`, `targets.mjs`,
+  `review-rpc.mjs`), run `npm run build:gui` and commit `gui/dist/gui-experimental.cjs`;
+  `npm test --prefix gui` fails on a stale bundle. Windows have no file or process access:
+  documents and feedback text come from the `annotate.review` RPC in `review-server.mjs`,
+  which runs the reviewer's `--import` and `--export`. Contract: `docs/desktop-gui-design.md`.
+- `npm run test:gui` needs OpenCode and Chrome. It starts a private `opencode serve`
+  (own data, state, cache and config directories), stands in for the desktop bridge in
+  the web client, and forces `resume: false` after recording each prompt.
 - `npm run check` uses the bundled executable. The TUI is ordinary owned source: no
   submodule, separate fork, upstream download or synchronization workflow.
 - `npm run test:smoke` additionally needs Python 3, tmux and OpenCode; it uses an
