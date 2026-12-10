@@ -227,7 +227,6 @@ pub(crate) struct App {
     pub(crate) keys: Keymap,
     /// `[ui]` from the config: the centered viewport and the document width.
     pub(crate) ui: UiConfig,
-    pub(crate) toolbar_images: Option<std::rc::Rc<crate::toolbar_images::ToolbarImages>>,
     /// `[prompts]` from the config: instructions added to sent feedback.
     pub(crate) prompts: Prompts,
     /// The last primary-button press, for double-click detection.
@@ -303,7 +302,6 @@ impl App {
             compose: Compose::default(),
             keys: Keymap::default(),
             ui: UiConfig::default(),
-            toolbar_images: None,
             prompts: Prompts::default(),
             last_click: None,
             geometry: Geometry::default(),

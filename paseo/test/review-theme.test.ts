@@ -32,19 +32,16 @@ test("review palette infers the mode, composites surfaces and chooses legible la
   assert.throws(() => reviewPalette({ colors: { ...theme.colors, accent: 'invalid"\n' } }), /color accent/);
 });
 
-test("config rewrite keeps layout and prompts, enables the text toolbar and uses default Markdown colors", () => {
+test("config rewrite keeps layout and prompts and uses default Markdown colors", () => {
   const base = `# Original config
 [ui]
 theme = "dark"
 horizontal_margin = 4
 max_width = 115
-toolbar_images = "/images"
-toolbar_image_protocol = "kitty"
-toolbar_image_cell_size = [19, 42]
 
 [prompts]
 what = """Custom prompt:
-toolbar_images = in this prompt
+custom = in this prompt
 """
 
 [colors]
@@ -61,7 +58,7 @@ max_width = 115
 
 [prompts]
 what = """Custom prompt:
-toolbar_images = in this prompt
+custom = in this prompt
 """
 
 [colors]

@@ -227,7 +227,7 @@ try:
     config_env = {key: value for key, value in os.environ.items() if key != "PLANNOTATOR_TUI_CONFIG"}
     effective = subprocess.run([str(launcher), "config"], env=config_env,
                                capture_output=True, text=True, check=True, timeout=15).stdout
-    assert effective.startswith(f"# {root / 'tui.toml'}\n") and "toolbar_images" not in effective
+    assert effective.startswith(f"# {root / 'tui.toml'}\n")
     explicit_config = root / "explicit-tui.toml"
     explicit_config.write_text("[ui]\ndoc_width = 91\n")
     effective = subprocess.run([str(launcher), "config"],

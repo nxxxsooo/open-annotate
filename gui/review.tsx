@@ -377,7 +377,7 @@ function ReviewBody(props: { review: Review; session: MountedSession }) {
                               type="button" class="oa-preset" data-preset={preset.id} aria-label={ctx.t(names[preset.id])}
                               onClick={event => { event.stopPropagation(); apply(preset) }}
                             >
-                              {preset.glyph}
+                              {preset.glyph}<span class="oa-key" aria-hidden="true">{preset.key === "Enter" ? "↵" : preset.key}</span>
                             </button>
                           </ui.Tooltip>
                         </>

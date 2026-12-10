@@ -113,6 +113,7 @@
   cursor: pointer;
 }
 .oa-preset:hover, .oa-preset:focus-visible { background: var(--surface-raised-strong, var(--surface-base-hover)); outline: none; }
+.oa-key { margin-left: 3px; color: var(--text-weak); font-size: 11px; font-family: var(--font-family-mono, monospace); }
 .oa-sep { width: 1px; height: 16px; background: var(--border-weak-base); margin: 0 2px; }
 .oa-editor { display: flex; flex-direction: column; gap: 6px; }
 .oa-float .oa-editor { width: min(340px, 80cqw); padding: 4px; }

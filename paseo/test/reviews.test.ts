@@ -27,9 +27,6 @@ const theme: ReviewTheme = { colors: {
 const userConfig = `[ui]
 horizontal_margin = 3
 max_width = 123
-toolbar_images = "/sample/images"
-toolbar_image_protocol = "kitty"
-toolbar_image_cell_size = [19, 42]
 
 [colors]
 foreground = "blue"
@@ -133,7 +130,6 @@ async function fixture(t: TestContext, { failLaunch = false, failSend = false } 
     assert.equal(hookEnv.PLANNOTATOR_TUI_CONFIG, join(directory, "theme.toml"));
     assert.equal(hookEnv.PLANNOTATOR_TUI_TEXT_INPUT_SOURCE, "previous-source");
     const config = execFileSync(executable, ["config"], { cwd, env, encoding: "utf8" });
-    assert.doesNotMatch(config, /^toolbar_image/m);
     if (themed) {
       assert.match(config, /^foreground = "#eeeeee"$/m);
       assert.match(config, /^toolbar = "#212228"$/m);
