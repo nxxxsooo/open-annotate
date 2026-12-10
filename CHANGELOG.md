@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.29.0 — Emoji toolbars with key hints
 
 - Remove the local toolbar-image trial: the TUI toolbar always draws the emoji
   buttons with their key hints, and `[ui] toolbar_image*` keys no longer exist.
+  Remove those keys from `tui.toml` before updating; the reviewer rejects them.
+- The desktop review panel shows each preset's key beside its glyph, as the
+  terminal toolbar does.
 
 ## 0.28.0 — Review replies and documents in OpenCode Desktop
 
