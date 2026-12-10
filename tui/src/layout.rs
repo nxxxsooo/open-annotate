@@ -127,6 +127,20 @@ impl RenderedBlock {
             .unwrap_or((self.first_row, 0))
     }
 
+    /// The topmost row `index` is drawn on and its leftmost column there.
+    pub(crate) fn drawn_anchor(&self, index: usize) -> Option<(usize, usize)> {
+        self.hits
+            .iter()
+            .filter(|hit| hit.2 == index)
+            .min_by_key(|(row, cols, _)| (*row, cols.start))
+            .map(|(row, cols, _)| (*row, cols.start))
+    }
+
+    /// Whether a drawn target covers the cell.
+    pub(crate) fn drawn_at(&self, row: usize, col: usize) -> bool {
+        self.hits.iter().any(|(r, cols, _)| *r == row && cols.contains(&col))
+    }
+
     /// Columns of `index` drawn on `row`.
     pub(crate) fn drawn(&self, index: usize, row: usize) -> impl Iterator<Item = &Range<usize>> {
         self.hits.iter().filter(move |(r, _, i)| *r == row && *i == index).map(|(_, cols, _)| cols)

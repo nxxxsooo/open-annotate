@@ -222,10 +222,11 @@ impl Store {
         &mut self,
         doc: &Document,
         target: &crate::mermaid::Target,
+        kind: Kind,
         body: String,
     ) -> Result<()> {
         let range = target.range.clone();
-        let mut anchor = Self::source_anchor(doc, &range, target.identity(), Kind::Comment);
+        let mut anchor = Self::source_anchor(doc, &range, target.identity(), kind);
         anchor.other.insert("mermaid".into(), serde_json::to_value(target)?);
         self.save_annotation(range, anchor, body)
     }

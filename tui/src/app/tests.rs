@@ -1299,6 +1299,146 @@ fn clicking_unlabelled_links_and_notes_comments_on_those_targets() {
     }
 }
 
+const TOOLBAR_DIAGRAMS: &str = "# Reply\n\nIntro paragraph\n\n```mermaid\nflowchart LR\n  A[API] --> B[Store]\n```\n\n\
+    ```mermaid\nclassDiagram\n  class Animal {\n    +String name\n  }\n```\n";
+
+fn toolbar_diagram_app() -> App {
+    let source = DocumentSource::new(TOOLBAR_DIAGRAMS.to_owned(), "reply.md", true, Provenance::Stdin);
+    App::open(source, 120, Box::new(Discard)).expect("review")
+}
+
+/// Click a drawn element and redraw, so the toolbar it raised has its hit boxes.
+fn click_drawn(app: &mut App, needle: &str) -> Vec<String> {
+    draw_sized(app, 120, 40);
+    let (x, y) = screen_position(app, needle);
+    click(app, MouseEventKind::Down(MouseButton::Left), x, y);
+    click(app, MouseEventKind::Up(MouseButton::Left), x, y);
+    draw_sized(app, 120, 40)
+}
+
+fn click_toolbar_button(app: &mut App, button: usize) {
+    let item = app.geometry.toolbar.expect("toolbar is up")[button];
+    click(app, MouseEventKind::Down(MouseButton::Left), item.x, item.y);
+}
+
+fn pending_identity(app: &App) -> Option<String> {
+    app.pending.as_ref()?.diagram.as_ref().map(crate::mermaid::Target::identity)
+}
+
+#[test]
+fn clicking_a_drawn_node_raises_the_toolbar_above_its_top_row() {
+    let mut app = toolbar_diagram_app();
+    let rows = click_drawn(&mut app, "Store");
+    assert_eq!(pending_identity(&app).as_deref(), Some("node B"));
+    assert!(rows.iter().any(|row| row.contains("👍") && row.contains("💬")), "{rows:#?}");
+    let (_, y) = screen_position(&app, "Store");
+    let at = app.pending.as_ref().expect("pending").at;
+    // The label sits one row below the box's top border, where the toolbar's anchor is.
+    assert_eq!(at.0 + 1, usize::from(y - app.geometry.doc.y) + app.scroll);
+    let toolbar = app.geometry.toolbar.expect("toolbar")[0];
+    assert_eq!(toolbar.y + 1, app.geometry.doc.y + (at.0 - app.scroll) as u16);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 4 · node B · "), "{status}");
+}
+
+#[test]
+fn the_toolbar_buttons_and_keys_save_notes_anchored_to_the_clicked_target() {
+    let mut app = toolbar_diagram_app();
+    click_drawn(&mut app, "Store");
+    click_toolbar_button(&mut app, 1);
+    keys(&mut app, &[KeyCode::Char('C'), KeyCode::Enter]);
+    assert!(app.pending.is_none());
+    assert!(app.feedback().contains(
+        "Mermaid block 1 · node B (“Store”) · source line 7\nIncoming: A\nComment on: \"B[Store]\"\n> C"
+    ));
+
+    click_drawn(&mut app, "API");
+    click_toolbar_button(&mut app, 0);
+    click_drawn(&mut app, "▶");
+    keys(&mut app, &[KeyCode::Char('w')]);
+    click_drawn(&mut app, "Store");
+    keys(&mut app, &[KeyCode::Char('d')]);
+    let feedback = app.feedback();
+    for expected in [
+        "Mermaid block 1 · node A (“API”) · source line 7\nOutgoing: B\nLooks good: \"A[API]\"",
+        "Mermaid block 1 · edge A → B · source line 7\nComment on: \"--> B[Store]\"\n> what?",
+        "Mermaid block 1 · node B (“Store”) · source line 7\nIncoming: A\nRemove this:\n```\nB[Store]\n```",
+    ] {
+        assert!(feedback.contains(expected), "{expected}\n{feedback}");
+    }
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("terminal");
+    terminal.draw(|frame| app.draw(frame)).expect("draw");
+    let at = screen_position(&app, "API");
+    let cell = terminal.backend().buffer().cell(at).expect("node");
+    assert_eq!(cell.bg, crate::theme::palette().approve_bg, "the approved node is lit");
+}
+
+#[test]
+fn arrow_keys_move_the_toolbar_with_the_target_and_escape_clears_both() {
+    let mut app = toolbar_diagram_app();
+    click_drawn(&mut app, "API");
+    assert_eq!(pending_identity(&app).as_deref(), Some("node A"));
+    keys(&mut app, &[KeyCode::Down]);
+    assert_eq!(pending_identity(&app).as_deref(), Some("edge A → B"));
+    assert_eq!(app.diagram_target, Some(2));
+    let rows = draw_sized(&mut app, 120, 40);
+    assert!(rows.iter().any(|row| row.contains("👍")), "the toolbar follows: {rows:#?}");
+    keys(&mut app, &[KeyCode::Up, KeyCode::Up]);
+    assert_eq!(pending_identity(&app).as_deref(), Some("source"));
+    keys(&mut app, &[KeyCode::Esc]);
+    assert!(app.pending.is_none() && app.diagram_target.is_none());
+    let rows = draw_sized(&mut app, 120, 40);
+    assert!(!rows.iter().any(|row| row.contains("👍")), "{rows:#?}");
+}
+
+#[test]
+fn moving_the_target_list_by_keyboard_shows_no_toolbar_but_its_keys_act() {
+    let mut app = toolbar_diagram_app();
+    keys(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Char('D')]);
+    for step in [None, Some(KeyCode::Down), Some(KeyCode::Up), Some(KeyCode::Down)] {
+        if let Some(code) = step {
+            keys(&mut app, &[code]);
+        }
+        let rows = draw_sized(&mut app, 120, 40);
+        assert!(app.pending.is_none());
+        assert!(!rows.iter().any(|row| row.contains("👍")), "{rows:#?}");
+    }
+    assert_eq!(app.diagram_target, Some(2));
+    keys(&mut app, &[KeyCode::Up, KeyCode::Char('a')]);
+    assert!(app.open.store.placed().iter().all(|p| p.kind() == Kind::LooksGood));
+    let feedback = app.feedback();
+    assert!(
+        feedback.contains(
+            "Mermaid block 1 · node A (“API”) · source line 7\nOutgoing: B\nLooks good: \"A[API]\""
+        ),
+        "{feedback}"
+    );
+    // Copy keeps the list free of a toolbar too.
+    keys(&mut app, &[KeyCode::Char('D'), KeyCode::Char('y')]);
+    assert!(app.pending.is_none());
+}
+
+#[test]
+fn clicking_a_source_row_in_the_target_list_raises_the_toolbar_there() {
+    let mut app = toolbar_diagram_app();
+    keys(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Char('D')]);
+    draw_sized(&mut app, 120, 50);
+    let (x, y) = screen_position(&app, "+String name");
+    click(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+    click(&mut app, MouseEventKind::Up(MouseButton::Left), x, y);
+    let rows = draw_sized(&mut app, 120, 50);
+    assert_eq!(pending_identity(&app).as_deref(), Some("source"));
+    assert_eq!(app.pending.as_ref().expect("pending").at.0, usize::from(y - app.geometry.doc.y) + app.scroll);
+    assert!(rows.iter().any(|row| row.contains("👍")), "{rows:#?}");
+    click_toolbar_button(&mut app, 1);
+    keys(&mut app, &[KeyCode::Char('S'), KeyCode::Enter]);
+    let feedback = app.feedback();
+    assert!(
+        feedback.contains("Mermaid block 2 · source line 13\nComment on: \"+String name\"\n> S"),
+        "{feedback}"
+    );
+}
+
 #[test]
 fn mermaid_subgraph_and_individual_fanout_edges_export_their_identity() {
     let markdown = "```mermaid\nflowchart LR\nsubgraph backend [Backend]\n  A[API] & B -->|Read| C & D\nend\nBroken -->\n```\n";

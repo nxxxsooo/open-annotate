@@ -12,6 +12,10 @@
   `classDef` lines, class and ER diagram statements, Gantt tasks, timeline
   periods and git graph commits. `D` lists the targets of any diagram, drawn or
   not, and starts on the first node.
+- Clicking a Mermaid target raises the floating toolbar above it, as a text
+  selection does. Looks good, delete, what?, done and get now save with the
+  Mermaid target like comments, and their keys work on the target selected in
+  the `D` list.
 
 ## 0.26.0 — Mermaid drawn as in OpenCode
 
