@@ -1212,6 +1212,94 @@ fn clicking_drawn_nodes_links_and_messages_comments_on_those_targets() {
 }
 
 #[test]
+fn target_list_reaches_every_line_of_state_and_class_diagrams() {
+    let markdown = "```mermaid\nstateDiagram-v2\n  [*] --> Idle\n  Idle --> Running: go\n  note right of Idle: waiting\n```\n\n\
+        ```mermaid\nclassDiagram\n  class Animal {\n    +String name\n  }\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "diagrams.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    draw_sized(&mut app, 120, 40);
+    keys(&mut app, &[KeyCode::Char('D')]);
+    let listed = draw_sized(&mut app, 120, 60).join("\n");
+    assert!(listed.contains("[*] → Idle") && listed.contains("note right of Idle: waiting"), "{listed}");
+    let down = [KeyCode::Down; 4];
+    keys(&mut app, &down);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 6 · source line 5 · "), "{status}");
+    keys(&mut app, &[KeyCode::Char('c'), KeyCode::Char('W'), KeyCode::Enter, KeyCode::Esc, KeyCode::Down]);
+    keys(
+        &mut app,
+        &[KeyCode::Char('D'), KeyCode::Down, KeyCode::Char('c'), KeyCode::Char('C'), KeyCode::Enter],
+    );
+    let feedback = app.feedback();
+    assert!(
+        feedback
+            .contains("Mermaid block 1 · source line 5\nComment on: \"note right of Idle: waiting\"\n> W"),
+        "{feedback}"
+    );
+    assert!(
+        feedback.contains("Mermaid block 2 · source line 10\nComment on: \"class Animal {\"\n> C"),
+        "{feedback}"
+    );
+}
+
+#[test]
+fn the_target_list_starts_on_the_first_structured_target_and_keeps_source_nesting() {
+    let markdown = "```mermaid\nflowchart LR\n  A[API] --> B\n```\n\n\
+        ```mermaid\nclassDiagram\n  class Animal {\n    +String name\n  }\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "diagrams.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    draw_sized(&mut app, 120, 40);
+    keys(&mut app, &[KeyCode::Char('D')]);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 2 · node A "), "{status}");
+    keys(&mut app, &[KeyCode::Up]);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 1 · source line 2 · "), "{status}");
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Down, KeyCode::Char('D')]);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 1 · source line 7 · "), "{status}");
+    let screen = draw_sized(&mut app, 120, 40);
+    let column = |needle: &str| screen.iter().find_map(|row| row.find(needle)).expect(needle);
+    assert!(column("+String name") > column("class Animal {"), "{screen:#?}");
+}
+
+#[test]
+fn clicking_unlabelled_links_and_notes_comments_on_those_targets() {
+    let markdown = "```mermaid\nflowchart LR\n  A[API] --> B[Store]\n```\n\n\
+        ```mermaid\nsequenceDiagram\n  participant API\n  API->>DB: fetch\n  Note over API,DB: ping\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "reply.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    let comment = |app: &mut App, needle: &str, text: char| {
+        draw_sized(app, 120, 30);
+        let (x, y) = screen_position(app, needle);
+        click(app, MouseEventKind::Down(MouseButton::Left), x, y);
+        click(app, MouseEventKind::Up(MouseButton::Left), x, y);
+        keys(app, &[KeyCode::Char('c'), KeyCode::Char(text), KeyCode::Enter]);
+    };
+    comment(&mut app, "▶", 'L');
+    comment(&mut app, "ping", 'N');
+    let feedback = app.feedback();
+    assert!(
+        feedback.contains("Mermaid block 1 · edge A → B · source line 3\nComment on: \"--> B[Store]\"\n> L"),
+        "{feedback}"
+    );
+    assert!(
+        feedback.contains("Mermaid block 2 · source line 10\nComment on: \"Note over API,DB: ping\"\n> N"),
+        "{feedback}"
+    );
+    assert!(!feedback.contains("node "), "{feedback}");
+
+    keys(&mut app, &[KeyCode::Esc]);
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("terminal");
+    terminal.draw(|frame| app.draw(frame)).expect("draw");
+    for (needle, marked) in [("ping", true), ("fetch", false), ("Store", false)] {
+        let at = screen_position(&app, needle);
+        let cell = terminal.backend().buffer().cell(at).expect("drawn");
+        assert_eq!(cell.bg == crate::theme::palette().comment_bg, marked, "{needle}");
+    }
+}
+
+#[test]
 fn mermaid_subgraph_and_individual_fanout_edges_export_their_identity() {
     let markdown = "```mermaid\nflowchart LR\nsubgraph backend [Backend]\n  A[API] & B -->|Read| C & D\nend\nBroken -->\n```\n";
     let source = DocumentSource::new(markdown.to_owned(), "flow.md", true, Provenance::Stdin);

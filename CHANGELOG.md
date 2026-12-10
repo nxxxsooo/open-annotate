@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Comment on every node and every statement of a Mermaid diagram from the drawn
+  view. The renderer script reports where it draws each flowchart, sequence and
+  state element, so a click selects exactly that node, subgraph, link (labeled
+  or not, parallel links included), message, note or `loop`/`alt` header.
+- State diagrams gain state, transition and composite-state targets with
+  incoming, outgoing and enclosing-state context.
+- Every other statement is a source-line target: headers, notes, `style` and
+  `classDef` lines, class and ER diagram statements, Gantt tasks, timeline
+  periods and git graph commits. `D` lists the targets of any diagram, drawn or
+  not, and starts on the first node.
+
 ## 0.26.0 — Mermaid drawn as in OpenCode
 
 - Draw Mermaid flowcharts, sequence, state, Gantt, git graph and timeline

@@ -255,7 +255,9 @@ mod tests {
             diagrams.first().map(|diagram| diagram.source.as_str()),
             Some("flowchart LR\n  A[API] --> B\n")
         );
-        let target = diagrams.first().and_then(|diagram| diagram.targets.first());
+        let target = diagrams.first().and_then(|diagram| {
+            diagram.targets.iter().find(|target| target.item != crate::mermaid::Item::Source)
+        });
         assert_eq!(target.map(|target| target.line), Some(4));
         assert_eq!(target.and_then(|target| source.get(target.range.clone())), Some("A[API]"));
         assert_eq!(document.block_text(0), "> Before");

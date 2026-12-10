@@ -332,12 +332,13 @@ impl App {
             return Ok(false);
         };
         let targets = diagram.targets.len();
+        let first = diagram.targets.iter().position(|target| target.item != crate::mermaid::Item::Source);
         if key.code == KeyCode::Char('D') && matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
         {
             self.clear_selection();
             self.roam = false;
             self.set_diagram_view(DiagramView { source: false, outline: Some(self.selected) });
-            self.select_diagram_target(0);
+            self.select_diagram_target(first.unwrap_or(0));
             return Ok(true);
         }
         let Some(index) = self.diagram_target else { return Ok(false) };
@@ -376,7 +377,10 @@ impl App {
         if let Some(target) = target
             && let Some(block) = self.open.layout.blocks.get(self.selected)
         {
-            let identity = target.identity();
+            let identity = match target.item {
+                crate::mermaid::Item::Source => format!("source line {}", target.line),
+                _ => target.identity(),
+            };
             self.diagram_target = Some(index);
             self.cursor = block.target_spot(index);
             self.ensure_cursor_visible();

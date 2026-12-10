@@ -1,5 +1,6 @@
-//! A source map for reviewable Mermaid flowcharts and sequences. The renderer
-//! (Mermaid itself) is separate; unfamiliar statements stay available as source.
+//! A source map for reviewable Mermaid diagrams. The renderer (Mermaid itself) is
+//! separate; flowcharts, sequences and state diagrams map their nodes and links, and every
+//! other statement stays reviewable as a source line.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -18,6 +19,7 @@ pub(crate) enum Item {
     Node { id: String },
     Edge { from: String, to: String },
     Subgraph { id: String },
+    Source,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,12 +39,46 @@ impl Target {
             Item::Node { id } => format!("node {id}"),
             Item::Edge { from, to } => format!("edge {from} → {to}"),
             Item::Subgraph { id } => format!("subgraph {id}"),
+            Item::Source => "source".into(),
         }
     }
 
     pub(crate) fn feedback(&self) -> String {
+        if self.item == Item::Source {
+            return format!("Mermaid block {} · source line {}", self.block, self.line);
+        }
         let label = if self.label.is_empty() { String::new() } else { format!(" (“{}”)", self.label) };
         format!("Mermaid block {} · {}{label} · source line {}", self.block, self.identity(), self.line)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DiagramKind {
+    Flow,
+    Sequence,
+    State,
+    Class,
+    Er,
+    Gantt,
+    Git,
+    Timeline,
+    Other,
+}
+
+impl DiagramKind {
+    fn of(header: &str) -> Self {
+        let token = header.split(|c: char| c.is_whitespace() || c == ';').find(|s| !s.is_empty());
+        match token.map(|token| token.trim_end_matches(':')) {
+            Some("flowchart" | "graph") => Self::Flow,
+            Some("sequenceDiagram") => Self::Sequence,
+            Some("stateDiagram" | "stateDiagram-v2") => Self::State,
+            Some("classDiagram" | "classDiagram-v2") => Self::Class,
+            Some("erDiagram") => Self::Er,
+            Some("gantt") => Self::Gantt,
+            Some("gitGraph" | "gitgraph") => Self::Git,
+            Some("timeline") => Self::Timeline,
+            _ => Self::Other,
+        }
     }
 }
 
@@ -53,13 +89,28 @@ pub(crate) struct Diagram {
     pub(crate) source: String,
     pub(crate) targets: Vec<Target>,
     pub(crate) offsets: Vec<usize>,
-    sequence: bool,
+    kind: DiagramKind,
     scopes: HashMap<String, Vec<String>>,
+    /// Indent of the least-indented body line; a source row shows its nesting beyond it.
+    indent: usize,
 }
+
+/// A source line: its number, the byte offset where it starts, and its text.
+type Row<'a> = (usize, usize, &'a str);
 
 impl Diagram {
     pub(crate) fn title(&self) -> &'static str {
-        if self.sequence { "Sequence diagram" } else { "Flowchart" }
+        match self.kind {
+            DiagramKind::Flow => "Flowchart",
+            DiagramKind::Sequence => "Sequence diagram",
+            DiagramKind::State => "State diagram",
+            DiagramKind::Class => "Class diagram",
+            DiagramKind::Er => "ER diagram",
+            DiagramKind::Gantt => "Gantt chart",
+            DiagramKind::Git => "Git graph",
+            DiagramKind::Timeline => "Timeline",
+            DiagramKind::Other => "Diagram",
+        }
     }
 
     pub(crate) fn outline(&self, index: usize, message: &mut usize) -> Option<String> {
@@ -70,17 +121,74 @@ impl Diagram {
             Item::Subgraph { id } => format!("  subgraph {id} [{label}]"),
             Item::Node { id } if label == id => format!("  {id}"),
             Item::Node { id } => format!("  {id} [{label}]"),
-            Item::Edge { from, to } if self.sequence => {
+            Item::Edge { from, to } if self.kind == DiagramKind::Sequence => {
                 *message += 1;
                 format!("  {message}. {from} → {to}: {label}")
             }
             Item::Edge { from, to } if label.is_empty() => format!("    {from} → {to}"),
             Item::Edge { from, to } => format!("    {from} → {to}: {label}"),
+            Item::Source => format!(
+                "  {}{}",
+                " ".repeat(self.nesting(&target.range)),
+                self.statement(&target.range, " ⏎ ").0
+            ),
         };
-        let id = match &target.item {
-            Item::Node { id } | Item::Subgraph { id } | Item::Edge { from: id, .. } => id,
+        let depth = match &target.item {
+            Item::Node { id } | Item::Subgraph { id } => self.scope(id).len(),
+            Item::Edge { from, to } => self.scope(if from == START { to } else { from }).len(),
+            Item::Source => 0,
         };
-        Some(format!("{}{text}", "  ".repeat(self.scope(id).len())))
+        Some(format!("{}{text}", "  ".repeat(depth)))
+    }
+
+    /// Source offset of each char of the row `outline` gives `target`: a source line's text
+    /// carries its true offsets, so selecting inside it still annotates the source.
+    pub(crate) fn outline_offsets(&self, target: &Target, row: &str) -> Vec<Option<usize>> {
+        if target.item == Item::Source {
+            let (_, offsets) = self.statement(&target.range, " ⏎ ");
+            let padding = 2 + self.nesting(&target.range);
+            return std::iter::repeat_n(Some(target.range.start), padding).chain(offsets).collect();
+        }
+        vec![Some(target.range.start); row.chars().count()]
+    }
+
+    /// How far the statement at `range` is indented past the diagram's least-indented line.
+    fn nesting(&self, range: &Range<usize>) -> usize {
+        let line = self
+            .source
+            .lines()
+            .zip(&self.offsets)
+            .find(|(line, start)| **start <= range.start && range.start < **start + line.len());
+        line.and_then(|(line, start)| line.get(..range.start - start))
+            .map_or(0, |prefix| indentation(prefix).saturating_sub(self.indent))
+    }
+
+    /// The text of the source lines under `range`, trimmed and joined by `joiner`, with
+    /// the source offset of each char.
+    fn statement(&self, range: &Range<usize>, joiner: &str) -> (String, Vec<Option<usize>>) {
+        let mut text = String::new();
+        let mut offsets = Vec::new();
+        for (line, start) in self.source.lines().zip(&self.offsets) {
+            let from = range.start.max(*start);
+            let to = range.end.min(start + line.len());
+            let Some(piece) = (from < to).then(|| line.get(from - start..to - start)).flatten() else {
+                continue;
+            };
+            let lead = piece.len() - piece.trim_start().len();
+            let piece = piece.trim();
+            if piece.is_empty() {
+                continue;
+            }
+            if !text.is_empty() {
+                text.push_str(joiner);
+                offsets.extend(joiner.chars().map(|_| Some(from + lead)));
+            }
+            for (at, ch) in piece.char_indices() {
+                text.push(ch);
+                offsets.push(Some(from + lead + at));
+            }
+        }
+        (text, offsets)
     }
 
     fn scope(&self, id: &str) -> &[String] {
@@ -88,18 +196,21 @@ impl Diagram {
     }
 
     pub(crate) fn context(&self, target: &Target) -> Vec<String> {
-        if self.sequence {
+        if self.kind == DiagramKind::Sequence {
             return Vec::new();
         }
         let mut lines = Vec::new();
         let scope = match &target.item {
             Item::Node { id } => self.scope(id),
+            // A state diagram's start and end belong to the composite their link sits in.
+            Item::Edge { from, to } if from == START => self.scope(to),
+            Item::Edge { from, to } if to == START => self.scope(from),
             Item::Edge { from, to } => {
                 let scope = self.scope(from);
                 let shared = scope.iter().zip(self.scope(to)).take_while(|(a, b)| a == b).count();
                 scope.split_at(shared).0
             }
-            Item::Subgraph { .. } => return lines,
+            Item::Subgraph { .. } | Item::Source => return lines,
         };
         if !scope.is_empty() {
             let mut path: Vec<_> = scope.iter().take(16).map(|id| compact(id)).collect();
@@ -128,109 +239,310 @@ impl Diagram {
     }
 
     pub(crate) fn parse(block: usize, line: usize, offsets: Vec<usize>, source: String) -> Self {
-        let mut lines = source
+        let rows = source
             .split_inclusive('\n')
             .zip(&offsets)
             .enumerate()
             .map(|(index, (raw, offset))| (line + index, *offset, raw.trim_end_matches(['\r', '\n'])));
         let mut frontmatter = false;
-        let header = lines.find(|(_, _, raw)| {
-            let raw = raw.trim();
-            if raw == "---" {
+        let mut header = None;
+        let mut body = Vec::new();
+        for row in rows {
+            let text = row.2.trim();
+            if header.is_none() && text == "---" {
                 frontmatter = !frontmatter;
-                return false;
+            } else if !(frontmatter || text.is_empty() || text.starts_with("%%")) {
+                if header.is_none() {
+                    header = Some(row);
+                } else {
+                    body.push(row);
+                }
             }
-            !frontmatter && !raw.is_empty() && !raw.starts_with("%%")
-        });
-        let kind = header.and_then(|(_, _, raw)| {
-            raw.split(|c: char| c.is_whitespace() || c == ';').find(|s| !s.is_empty())
-        });
-        let sequence = kind == Some("sequenceDiagram");
-        let mut targets = Targets::default();
-        let mut scopes = HashMap::new();
-        let mut groups = Vec::new();
-        let mut subgraphs = HashSet::new();
-        if sequence || matches!(kind, Some("flowchart" | "graph")) {
-            let inline = header.and_then(|(line, offset, raw)| {
+        }
+        let kind = header.map_or(DiagramKind::Other, |(_, _, raw)| DiagramKind::of(raw));
+        let inline = header.filter(|_| matches!(kind, DiagramKind::Flow | DiagramKind::Sequence)).and_then(
+            |(line, offset, raw)| {
                 let (declaration, remainder) = raw.split_once(';')?;
                 Some((line, offset + declaration.len() + 1, remainder))
-            });
-            for (line, offset, raw) in inline.into_iter().chain(lines) {
-                let text = raw.trim();
-                if text.is_empty() || text.starts_with("%%") {
-                    continue;
+            },
+        );
+        let mut targets = Targets::default();
+        let mut scopes = HashMap::new();
+        let mut subgraphs = HashSet::new();
+        let mut covered: HashSet<usize> = header.iter().map(|row| row.0).collect();
+        match kind {
+            DiagramKind::Flow | DiagramKind::Sequence => flow_targets(
+                block,
+                kind == DiagramKind::Sequence,
+                inline.into_iter().chain(body.iter().copied()),
+                &mut targets,
+                (&mut scopes, &mut subgraphs),
+            ),
+            DiagramKind::State => {
+                state_targets(block, &body, &mut targets, (&mut scopes, &mut subgraphs), &mut covered);
+            }
+            _ => {}
+        }
+        if kind == DiagramKind::Flow {
+            targets.sort_flow(&scopes, &subgraphs);
+        }
+        covered.extend(targets.items.iter().map(|target| target.line));
+        // Every other statement is reviewable as its own source line.
+        let head = header.map(|(line, offset, raw)| {
+            let declaration =
+                if inline.is_some() { raw.split_once(';').map_or(raw, |(left, _)| left) } else { raw };
+            source_target(block, kind, (line, offset, declaration))
+        });
+        let sources = body
+            .iter()
+            .filter(|(line, _, raw)| !covered.contains(line) && !closer(raw.trim()))
+            .map(|row| source_target(block, kind, *row));
+        let sources = head.into_iter().chain(sources);
+        let items = if kind == DiagramKind::Flow {
+            let mut sources = sources;
+            sources.next().into_iter().chain(targets.items).chain(sources).collect()
+        } else {
+            let mut items: Vec<_> = sources.chain(targets.items).collect();
+            items.sort_by_key(|target| target.line);
+            items
+        };
+        let indent = body.iter().map(|(_, _, raw)| indentation(raw)).min().unwrap_or(0);
+        Self { block, line, source, targets: items, offsets, kind, scopes, indent }
+    }
+}
+
+fn indentation(text: &str) -> usize {
+    text.chars().take_while(|ch| ch.is_whitespace()).count()
+}
+
+const START: &str = "[*]";
+
+fn closer(text: &str) -> bool {
+    matches!(text.trim_end_matches(';').trim_end(), "end" | "}" | "end note")
+}
+
+fn source_target(block: usize, kind: DiagramKind, (line, offset, raw): Row<'_>) -> Target {
+    let text = raw.trim();
+    let start = offset + raw.len() - raw.trim_start().len();
+    Target {
+        block,
+        line,
+        label: label_text(&source_label(kind, text)),
+        item: Item::Source,
+        range: start..start + text.len(),
+    }
+}
+
+type Scopes<'a> = (&'a mut HashMap<String, Vec<String>>, &'a mut HashSet<String>);
+
+fn flow_targets<'a>(
+    block: usize,
+    sequence: bool,
+    rows: impl Iterator<Item = Row<'a>>,
+    targets: &mut Targets,
+    (scopes, subgraphs): Scopes<'_>,
+) {
+    let mut groups = Vec::new();
+    for (line, offset, raw) in rows {
+        let text = raw.trim();
+        if text.is_empty() || text.starts_with("%%") {
+            continue;
+        }
+        let start = offset + raw.len() - raw.trim_start().len();
+        let mut add = |item, label: &str, range| {
+            targets.add(Target { block, line, label: label_text(label), item, range });
+        };
+        if sequence {
+            sequence_targets(text, start, add);
+            continue;
+        }
+        for (relative, statement) in flow_statements(text) {
+            let start = start + relative + statement.len() - statement.trim_start().len();
+            let statement = statement.trim();
+            let range = start..start + statement.len();
+            if statement == "end" {
+                groups.pop();
+            } else if let Some((id, label)) = subgraph(statement) {
+                if subgraphs.insert(id.to_owned()) {
+                    if groups.is_empty() {
+                        scopes.remove(id);
+                    } else {
+                        scopes.insert(id.into(), groups.clone());
+                    }
+                    add(Item::Subgraph { id: id.into() }, label, range);
                 }
-                let start = offset + raw.len() - raw.trim_start().len();
-                let mut add = |item, label: &str, range| {
-                    targets.add(Target { block, line, label: label_text(label), item, range });
-                };
-                if sequence {
-                    sequence_targets(text, start, add);
-                    continue;
+                groups.push(id.to_owned());
+            } else if let Some((first, links)) = flow_chain(statement) {
+                let grouped = first.len() > 1 || links.iter().any(|link| link.to.len() > 1);
+                for node in first.iter().chain(links.iter().flat_map(|link| &link.to)) {
+                    if !groups.is_empty() && !subgraphs.contains(node.id) {
+                        scopes
+                            .entry(node.id.into())
+                            .and_modify(|scope| {
+                                // A nested group closes and claims its members before its parent.
+                                if groups.len() > scope.len() && groups.starts_with(scope) {
+                                    scope.clone_from(&groups);
+                                }
+                            })
+                            .or_insert_with(|| groups.clone());
+                    }
+                    add(
+                        Item::Node { id: node.id.into() },
+                        node.label,
+                        start + node.range.start..start + node.range.end,
+                    );
                 }
-                for (relative, statement) in flow_statements(text) {
-                    let start = start + relative + statement.len() - statement.trim_start().len();
-                    let statement = statement.trim();
-                    let range = start..start + statement.len();
-                    if statement == "end" {
-                        groups.pop();
-                    } else if let Some((id, label)) = subgraph(statement) {
-                        if subgraphs.insert(id.to_owned()) {
-                            if groups.is_empty() {
-                                scopes.remove(id);
-                            } else {
-                                scopes.insert(id.into(), groups.clone());
-                            }
-                            add(Item::Subgraph { id: id.into() }, label, range);
-                        }
-                        groups.push(id.to_owned());
-                    } else if let Some((first, links)) = flow_chain(statement) {
-                        let grouped = first.len() > 1 || links.iter().any(|link| link.to.len() > 1);
-                        for node in first.iter().chain(links.iter().flat_map(|link| &link.to)) {
-                            if !groups.is_empty() && !subgraphs.contains(node.id) {
-                                scopes
-                                    .entry(node.id.into())
-                                    .and_modify(|scope| {
-                                        // A nested group closes and claims its members before its parent.
-                                        if groups.len() > scope.len() && groups.starts_with(scope) {
-                                            scope.clone_from(&groups);
-                                        }
-                                    })
-                                    .or_insert_with(|| groups.clone());
-                            }
+                let mut previous = first;
+                for link in links {
+                    let range = if grouped {
+                        range.clone()
+                    } else {
+                        start + link.range.start..start + link.range.end
+                    };
+                    for from in &previous {
+                        for to in &link.to {
                             add(
-                                Item::Node { id: node.id.into() },
-                                node.label,
-                                start + node.range.start..start + node.range.end,
+                                Item::Edge { from: from.id.into(), to: to.id.into() },
+                                link.label,
+                                range.clone(),
                             );
                         }
-                        let mut previous = first;
-                        for link in links {
-                            let range = if grouped {
-                                range.clone()
-                            } else {
-                                start + link.range.start..start + link.range.end
-                            };
-                            for from in &previous {
-                                for to in &link.to {
-                                    add(
-                                        Item::Edge { from: from.id.into(), to: to.id.into() },
-                                        link.label,
-                                        range.clone(),
-                                    );
-                                }
-                            }
-                            previous = link.to;
-                        }
                     }
+                    previous = link.to;
                 }
             }
         }
-        if !sequence {
-            targets.sort_flow(&scopes, &subgraphs);
-        }
-        Self { block, line, source, targets: targets.items, offsets, sequence, scopes }
     }
+}
+
+/// States, transitions and composites; a note is one source target for the whole block.
+fn state_targets(
+    block: usize,
+    rows: &[Row<'_>],
+    targets: &mut Targets,
+    (scopes, subgraphs): Scopes<'_>,
+    covered: &mut HashSet<usize>,
+) {
+    let mut groups: Vec<String> = Vec::new();
+    let mut next = 0;
+    while let Some(&(line, offset, raw)) = rows.get(next) {
+        next += 1;
+        let text = raw.trim();
+        let start = offset + raw.len() - raw.trim_start().len();
+        let range = start..start + text.len();
+        let mut add = |item, label: &str, range| {
+            targets.add(Target { block, line, label: label_text(label), item, range });
+        };
+        let mut member = |id: &str| {
+            if !groups.is_empty() && !subgraphs.contains(id) {
+                scopes.entry(id.into()).or_insert_with(|| groups.clone());
+            }
+        };
+        if text == "}" {
+            groups.pop();
+        } else if let Some(caps) = patterns::STATE_COMPOSITE.captures(text)
+            && let Some(id) = caps.get(2)
+        {
+            let id = id.as_str();
+            if subgraphs.insert(id.to_owned()) {
+                if groups.is_empty() {
+                    scopes.remove(id);
+                } else {
+                    scopes.insert(id.into(), groups.clone());
+                }
+                add(Item::Subgraph { id: id.into() }, caps.get(1).map_or(id, |label| label.as_str()), range);
+            }
+            groups.push(id.to_owned());
+        } else if let Some(caps) = patterns::STATE_TRANSITION.captures(text)
+            && let (Some(from), Some(to)) = (caps.get(1), caps.get(2))
+        {
+            for endpoint in [from, to].into_iter().filter(|endpoint| endpoint.as_str() != START) {
+                member(endpoint.as_str());
+                add(
+                    Item::Node { id: endpoint.as_str().into() },
+                    endpoint.as_str(),
+                    start + endpoint.start()..start + endpoint.end(),
+                );
+            }
+            add(
+                Item::Edge { from: from.as_str().into(), to: to.as_str().into() },
+                caps.get(3).map_or("", |label| label.as_str()),
+                range,
+            );
+        } else if let Some(caps) =
+            patterns::STATE_DECLARATION.captures(text).or_else(|| patterns::STATE_CHOICE.captures(text))
+            && let Some(id) = caps.get(2).or_else(|| caps.get(1))
+        {
+            member(id.as_str());
+            let label = caps.get(2).and(caps.get(1)).map_or(id.as_str(), |label| label.as_str());
+            add(Item::Node { id: id.as_str().into() }, label, range);
+        } else if let Some(caps) = patterns::STATE_DESCRIPTION.captures(text)
+            && let (Some(id), Some(label)) = (caps.get(1), caps.get(2))
+            && !matches!(id.as_str(), START | "accTitle" | "accDescr")
+        {
+            member(id.as_str());
+            add(Item::Node { id: id.as_str().into() }, label.as_str(), range);
+        } else if let Some(caps) = patterns::STATE_NOTE.captures(text) {
+            // `end note` closes a note with no inline text.
+            let closing = if caps.get(1).is_some() {
+                None
+            } else {
+                rows.get(next..).and_then(|rest| rest.iter().position(|row| row.2.trim() == "end note"))
+            };
+            let mut range = range;
+            if let Some(span) = closing
+                && let Some(last) = rows.get(next + span)
+            {
+                range.end = last.1 + last.2.trim_end().len();
+                covered.extend(rows.iter().skip(next).take(span + 1).map(|row| row.0));
+                next += span + 1;
+            }
+            targets.add(Target { block, line, label: String::new(), item: Item::Source, range });
+        }
+    }
+    targets.items.retain(|target| !matches!(&target.item, Item::Node { id } if subgraphs.contains(id)));
+}
+
+// What a drawing shows for a line, where it is simple to derive, so text search can find it.
+fn source_label(kind: DiagramKind, text: &str) -> String {
+    let word = text.split_whitespace().next().unwrap_or_default();
+    let after = |keyword: &str| {
+        text.strip_prefix(keyword).filter(|rest| rest.starts_with(char::is_whitespace)).map(str::trim)
+    };
+    let label = match kind {
+        DiagramKind::Gantt | DiagramKind::Timeline => {
+            after("title").or_else(|| after("section")).or_else(|| {
+                let (name, rest) = text.split_once(':')?;
+                let keyword = kind == DiagramKind::Gantt
+                    && matches!(
+                        word,
+                        "dateFormat"
+                            | "axisFormat"
+                            | "tickInterval"
+                            | "excludes"
+                            | "includes"
+                            | "todayMarker"
+                            | "weekday"
+                            | "weekend"
+                            | "click"
+                            | "accTitle"
+                            | "accDescr"
+                    );
+                let name = if name.is_empty() { rest } else { name };
+                (!keyword).then_some(name.trim())
+            })
+        }
+        DiagramKind::Git => after("branch").or_else(|| {
+            let commit = matches!(word, "commit" | "cherry-pick");
+            let quoted = |key: &str| {
+                let rest = text.split_once(key)?.1.trim_start();
+                rest.strip_prefix('"')?.split('"').next()
+            };
+            commit.then(|| quoted("id:").or_else(|| quoted("tag:"))).flatten()
+        }),
+        _ => None,
+    };
+    label.unwrap_or_default().to_owned()
 }
 
 #[derive(Default)]
@@ -265,7 +577,7 @@ impl Targets {
             .enumerate()
             .filter_map(|(index, target)| match &target.item {
                 Item::Node { id } | Item::Subgraph { id } => Some((id.clone(), index)),
-                Item::Edge { .. } => None,
+                Item::Edge { .. } | Item::Source => None,
             })
             .collect();
         // Nested members and outgoing links follow their group and originating node.
@@ -273,6 +585,7 @@ impl Targets {
             let (id, edge) = match &target.item {
                 Item::Node { id } | Item::Subgraph { id } => (id, false),
                 Item::Edge { from, .. } => (from, true),
+                Item::Source => return (Vec::new(), true),
             };
             let path: Vec<_> = scopes
                 .get(id)
@@ -340,6 +653,21 @@ mod patterns {
         Regex::new(r"^([^\s:]+?)\s*(?:<<)?--?(?:>>?|x|\))\+?-?\s*([^\s:]+)\s*:\s*(.*)$")
             .expect("sequence message")
     });
+    pub(super) static STATE_COMPOSITE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"^state\s+(?:"([^"]*)"\s+as\s+)?([^\s{"]+)\s*\{$"#).expect("state composite")
+    });
+    pub(super) static STATE_TRANSITION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(\[\*\]|[^\s:]+?)\s*-->\s*(\[\*\]|[^\s:]+?)\s*(?::\s*(.*))?$")
+            .expect("state transition")
+    });
+    pub(super) static STATE_DECLARATION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"^state\s+"([^"]*)"\s+as\s+(\S+)$"#).expect("state declaration"));
+    pub(super) static STATE_CHOICE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^state\s+(\S+)\s+<<\s*\w+\s*>>$").expect("state pseudo-state"));
+    pub(super) static STATE_DESCRIPTION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^([^\s:]+)\s*:\s*(.*)$").expect("state description"));
+    pub(super) static STATE_NOTE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^note\s+(?:left|right)\s+of\s+[^\s:]+\s*(:.*)?$").expect("state note"));
     pub(super) static LINE_BREAK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\s*<br\s*/?>\s*").expect("label line break"));
 }
@@ -518,6 +846,38 @@ fn flow_statements(mut text: &str) -> impl Iterator<Item = (usize, &str)> {
 pub(crate) struct Drawing {
     pub(crate) lines: Vec<ratatui::text::Line<'static>>,
     pub(crate) text: Vec<String>,
+    pub(crate) regions: Vec<Region>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum RegionKind {
+    Node,
+    Subgraph,
+    Edge,
+    Note,
+    Fragment,
+    #[serde(other)]
+    Other,
+}
+
+/// Where the renderer drew one diagram element, by the ids written in the source.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Region {
+    pub(crate) kind: RegionKind,
+    #[serde(default)]
+    pub(crate) id: Option<String>,
+    #[serde(default)]
+    pub(crate) from: Option<String>,
+    #[serde(default)]
+    pub(crate) to: Option<String>,
+    #[serde(default)]
+    pub(crate) label: String,
+    #[serde(default)]
+    pub(crate) keyword: String,
+    /// Picture row, first display column, and column after the last.
+    #[serde(default)]
+    pub(crate) cells: Vec<(usize, usize, usize)>,
 }
 
 type DrawingCache = HashMap<(String, usize), Option<Drawing>>;
@@ -561,6 +921,7 @@ fn render(sources: &[&str], width: usize) -> Result<Vec<Option<Drawing>>> {
     #[derive(Deserialize)]
     struct Output {
         lines: Option<Vec<Vec<Run>>>,
+        regions: Option<Vec<Region>>,
     }
     let color = |hex: &Option<String>| hex.as_deref().and_then(|hex| hex.parse::<Color>().ok());
     let mut child = Command::new("node")
@@ -581,6 +942,7 @@ fn render(sources: &[&str], width: usize) -> Result<Vec<Option<Drawing>>> {
         .into_iter()
         .map(|result| {
             let rows = result.lines?;
+            let regions = result.regions.unwrap_or_default();
             let text: Vec<String> =
                 rows.iter().map(|row| row.iter().map(|run| run.text.as_str()).collect()).collect();
             let fits = text.iter().all(|line| unicode_width::UnicodeWidthStr::width(line.as_str()) <= width);
@@ -609,7 +971,7 @@ fn render(sources: &[&str], width: usize) -> Result<Vec<Option<Drawing>>> {
                     )
                 })
                 .collect();
-            (fits && !text.is_empty()).then_some(Drawing { lines, text })
+            (fits && !text.is_empty()).then_some(Drawing { lines, text, regions })
         })
         .collect())
 }
@@ -649,10 +1011,154 @@ fn script(name: &str) -> Result<std::path::PathBuf> {
 /// Where a target shows in a drawing: picture line, display columns, target index.
 pub(crate) type Hit = (usize, Range<usize>, usize);
 
-/// Find each target in a drawing by its label: nodes and participants claim the box that
-/// holds their label, labelled links and messages claim their label text, and repeated
-/// labels are claimed in drawing order. Unlabelled links stay reachable from the outline.
-pub(crate) fn locate(picture: &[String], targets: &[Target]) -> Vec<Hit> {
+/// A region matched to a target: hit priority (lower wins an overlap), target, region.
+type Assigned = (u8, usize, usize);
+
+/// Find each target in a drawing. The renderer's regions place a target exactly: nodes by
+/// id, links by endpoints (the nth parallel link is the nth target with that pair), notes
+/// and fragments by the text of their source statement, groups by id or label. Where cells
+/// overlap the higher priority keeps them: node, link, note, fragment, group. A target
+/// with no region is found by its label as drawn; unlabelled ones stay in the outline.
+pub(crate) fn locate(picture: &[String], regions: &[Region], diagram: &Diagram) -> Vec<Hit> {
+    let assigned = assign(regions, diagram);
+    let mut hits = Vec::new();
+    let mut claimed: Vec<(usize, Range<usize>)> = Vec::new();
+    for priority in 0..=4 {
+        let mut group = Vec::new();
+        for &(_, index, region) in assigned.iter().filter(|assigned| assigned.0 == priority) {
+            let Some(region) = regions.get(region) else { continue };
+            for &(row, start, end) in &region.cells {
+                for cols in unclaimed(row, start..end, &claimed) {
+                    hits.push((row, cols.clone(), index));
+                    group.push((row, cols));
+                }
+            }
+        }
+        claimed.extend(group);
+    }
+    let regional: HashSet<usize> = assigned.iter().map(|assigned| assigned.1).collect();
+    find_labels(picture, &diagram.targets, &regional, &mut hits, &mut claimed);
+    hits
+}
+
+fn assign(regions: &[Region], diagram: &Diagram) -> Vec<Assigned> {
+    let targets = &diagram.targets;
+    let of = |kind| regions.iter().enumerate().filter(move |(_, region)| region.kind == kind);
+    let mut assigned = Vec::new();
+    let mut pairs: HashMap<(&str, &str), usize> = HashMap::new();
+    for (index, target) in targets.iter().enumerate() {
+        match &target.item {
+            Item::Node { id } => assigned.extend(
+                of(RegionKind::Node)
+                    .filter(|(_, region)| region.id.as_deref() == Some(id.as_str()))
+                    .map(|(at, _)| (0, index, at)),
+            ),
+            Item::Edge { from, to } => {
+                let nth = pairs.entry((from.as_str(), to.as_str())).or_default();
+                let found = of(RegionKind::Edge)
+                    .filter(|(_, region)| {
+                        region.from.as_deref() == Some(from.as_str())
+                            && region.to.as_deref() == Some(to.as_str())
+                    })
+                    .nth(*nth);
+                assigned.extend(found.map(|(at, _)| (1, index, at)));
+                *nth += 1;
+            }
+            Item::Subgraph { .. } | Item::Source => {}
+        }
+    }
+    let mut taken = HashSet::new();
+    for by_id in [true, false] {
+        for (index, target) in targets.iter().enumerate() {
+            let Item::Subgraph { id } = &target.item else { continue };
+            if assigned.iter().any(|assigned| assigned.1 == index) {
+                continue;
+            }
+            let found = of(RegionKind::Subgraph).find(|(at, region)| {
+                !taken.contains(at)
+                    && if by_id {
+                        region.id.as_deref() == Some(id.as_str())
+                    } else {
+                        region.label == target.label
+                    }
+            });
+            if let Some((at, _)) = found {
+                taken.insert(at);
+                assigned.push((4, index, at));
+            }
+        }
+    }
+    // Notes and fragments each take the next source statement that names them.
+    let statements: Vec<_> = targets
+        .iter()
+        .map(|target| {
+            (target.item == Item::Source).then(|| collapse(&diagram.statement(&target.range, " ").0))
+        })
+        .collect();
+    let mut used = HashSet::new();
+    for (kind, priority) in [(RegionKind::Note, 2), (RegionKind::Fragment, 3)] {
+        let mut after = 0;
+        for (at, region) in of(kind) {
+            let label = collapse(&region.label);
+            let found = statements.iter().enumerate().skip(after).find(|(index, statement)| {
+                !used.contains(index)
+                    && statement.as_deref().is_some_and(|statement| {
+                        if label.is_empty() {
+                            !region.keyword.is_empty() && statement.starts_with(&region.keyword)
+                        } else {
+                            statement.contains(&label) && statement.starts_with(&region.keyword)
+                        }
+                    })
+            });
+            if let Some((index, _)) = found {
+                used.insert(index);
+                after = index + 1;
+                assigned.push((priority, index, at));
+            }
+        }
+    }
+    assigned
+}
+
+// Compare statements and renderer text alike: `<br>` and runs of whitespace are one space.
+fn collapse(text: &str) -> String {
+    LINE_BREAK.replace_all(text, " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn overlaps(claimed: &[(usize, Range<usize>)], row: usize, cols: &Range<usize>) -> bool {
+    claimed.iter().any(|(r, taken)| *r == row && taken.start < cols.end && cols.start < taken.end)
+}
+
+/// The parts of `cols` on `row` that no earlier hit claimed.
+fn unclaimed(row: usize, cols: Range<usize>, claimed: &[(usize, Range<usize>)]) -> Vec<Range<usize>> {
+    let mut parts = vec![cols];
+    for (_, taken) in claimed.iter().filter(|(r, _)| *r == row) {
+        parts = parts
+            .into_iter()
+            .flat_map(|part| {
+                if taken.start >= part.end || taken.end <= part.start {
+                    return vec![part];
+                }
+                let before = (part.start < taken.start).then_some(part.start..taken.start);
+                let after = (taken.end < part.end).then_some(taken.end..part.end);
+                before.into_iter().chain(after).collect()
+            })
+            .collect();
+    }
+    parts.retain(|part| part.start < part.end);
+    parts
+}
+
+/// Find the targets without a region by their labels: nodes and participants claim the
+/// box that holds their label, other targets claim their label text, and repeated labels
+/// are claimed in drawing order.
+fn find_labels(
+    picture: &[String],
+    targets: &[Target],
+    skip: &HashSet<usize>,
+    hits: &mut Vec<Hit>,
+    claimed: &mut Vec<(usize, Range<usize>)>,
+) {
     use unicode_width::UnicodeWidthChar;
     // One cell per display column; the trailing half of a wide char is `None`.
     let grid: Vec<Vec<Option<char>>> = picture
@@ -698,17 +1204,18 @@ pub(crate) fn locate(picture: &[String], targets: &[Target]) -> Vec<Hit> {
         boxes.iter().any(|(rows, cols, _, used)| *used && rows.contains(&row) && cols.contains(&col))
     };
 
-    let mut hits = Vec::new();
-    let mut claimed: Vec<(usize, Range<usize>)> = Vec::new();
     let nodes_first = targets.iter().enumerate().filter(|(_, t)| matches!(t.item, Item::Node { .. }));
     let others = targets.iter().enumerate().filter(|(_, t)| !matches!(t.item, Item::Node { .. }));
     for (index, target) in nodes_first.chain(others) {
-        if target.label.is_empty() {
+        if target.label.is_empty() || skip.contains(&index) {
             continue;
         }
         if matches!(target.item, Item::Node { .. })
-            && let Some(found) =
-                boxes.iter_mut().find(|(.., text, used)| !*used && *text == squash(&target.label))
+            && let Some(found) = boxes.iter_mut().find(|(rows, cols, text, used)| {
+                !*used
+                    && *text == squash(&target.label)
+                    && !rows.clone().any(|row| overlaps(claimed, row, cols))
+            })
         {
             found.3 = true;
             hits.extend(found.0.clone().map(|row| (row, found.1.clone(), index)));
@@ -730,9 +1237,7 @@ pub(crate) fn locate(picture: &[String], targets: &[Target]) -> Vec<Hit> {
                         continue;
                     };
                     let cols = *from..last + ch.width().unwrap_or(1).max(1);
-                    if inside(row, *from, &boxes)
-                        || claimed.iter().any(|(r, c)| *r == row && c.start < cols.end && cols.start < c.end)
-                    {
+                    if inside(row, *from, &boxes) || overlaps(claimed, row, &cols) {
                         continue;
                     }
                     claimed.push((row, cols.clone()));
@@ -742,7 +1247,6 @@ pub(crate) fn locate(picture: &[String], targets: &[Target]) -> Vec<Hit> {
             }
         }
     }
-    hits
 }
 
 pub(crate) fn preview<'a>(title: &str, diagrams: impl Iterator<Item = &'a Diagram>) -> Result<String> {
@@ -763,6 +1267,7 @@ pub(crate) fn preview<'a>(title: &str, diagrams: impl Iterator<Item = &'a Diagra
         }
         let diagrams: Vec<_> = diagrams.map(|diagram| {
             let targets: Vec<_> = diagram.targets.iter()
+                .filter(|target| target.item != Item::Source)
                 .map(|target| PreviewTarget { target, context: diagram.context(target) }).collect();
             serde_json::json!({ "block": diagram.block, "line": diagram.line, "source": diagram.source, "targets": targets })
         }).collect();
@@ -811,6 +1316,7 @@ mod tests {
         assert_eq!(
             outline,
             [
+                "  graph LR",
                 "  subgraph backend [Backend]",
                 "    A [API]",
                 "      A → B: read",
@@ -824,7 +1330,7 @@ mod tests {
                 "  E",
             ]
         );
-        let subgraph = diagram.targets.first().expect("subgraph");
+        let subgraph = diagram.targets.get(1).expect("subgraph");
         assert_eq!(subgraph.feedback(), "Mermaid block 1 · subgraph backend (“Backend”) · source line 3");
         assert_eq!(source.get(subgraph.range.clone()), Some("subgraph backend [Backend]"));
         let b = diagram.targets.iter().find(|target| target.identity() == "node B").expect("B");
@@ -937,7 +1443,17 @@ mod tests {
         let diagram = parse(1, 1, source);
         assert_eq!(diagram.source, source);
         let targets: Vec<_> = diagram.targets.iter().map(Target::identity).collect();
-        assert_eq!(targets, ["node D", "edge D → E", "node E"]);
+        assert_eq!(
+            targets,
+            ["source", "node D", "edge D → E", "node E", "source", "source", "source", "source", "source"]
+        );
+        let lines: Vec<_> = diagram
+            .targets
+            .iter()
+            .filter(|target| target.item == Item::Source)
+            .map(|target| target.line)
+            .collect();
+        assert_eq!(lines, [1, 3, 4, 5, 6, 7]);
     }
 
     #[test]
@@ -947,7 +1463,7 @@ mod tests {
         let lines: Vec<_> =
             diagram.targets.iter().filter(|item| item.label == "read: first").map(|item| item.line).collect();
         assert_eq!(lines, [5, 7]);
-        let actor = diagram.targets.first().expect("actor");
+        let actor = diagram.targets.get(1).expect("actor");
         assert_eq!(actor.feedback(), "Mermaid block 1 · node A (“API”) · source line 4");
         let mut number = 0;
         let outline: Vec<_> =
@@ -976,16 +1492,31 @@ mod tests {
             M[我的个人号池] -.不再共用.- G";
         let diagram = parse(1, 1, source);
         for width in [160, 80] {
-            let picture = drawings(&[source], width).pop().flatten().expect("drawn").text;
-            let hits = locate(&picture, &diagram.targets);
-            let found: HashSet<_> = hits
-                .iter()
-                .map(|hit| diagram.targets.get(hit.2).map(Target::identity).unwrap_or_default())
-                .collect();
+            let drawing = drawings(&[source], width).pop().flatten().expect("drawn");
+            let picture = &drawing.text;
+            // Without regions the labels alone place targets: an unlabelled link has no place.
+            let found = |hits: &[Hit]| -> HashSet<String> {
+                hits.iter()
+                    .map(|hit| diagram.targets.get(hit.2).map(Target::identity).unwrap_or_default())
+                    .collect()
+            };
+            let by_label = found(&locate(picture, &[], &diagram));
             for target in &diagram.targets {
                 assert_eq!(
-                    found.contains(&target.identity()),
+                    by_label.contains(&target.identity()),
                     !target.label.is_empty(),
+                    "{} at {width}\n{}",
+                    target.identity(),
+                    picture.join("\n")
+                );
+            }
+            // The renderer's regions place every target it draws, unlabelled links too.
+            let hits = locate(picture, &drawing.regions, &diagram);
+            let by_region = found(&hits);
+            for target in &diagram.targets {
+                assert_eq!(
+                    by_region.contains(&target.identity()),
+                    target.item != Item::Source,
                     "{} at {width}\n{}",
                     target.identity(),
                     picture.join("\n")
@@ -1003,9 +1534,377 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_diagram_leaves_its_original_source() {
+    fn unsupported_diagram_lists_every_statement_as_a_source_line() {
         let diagram = parse(1, 1, "pie\n\"Slice\": 10");
-        assert!(diagram.targets.is_empty());
         assert_eq!(diagram.source, "pie\n\"Slice\": 10");
+        assert_eq!(diagram.title(), "Diagram");
+        let targets: Vec<_> = diagram.targets.iter().map(Target::feedback).collect();
+        assert_eq!(targets, ["Mermaid block 1 · source line 1", "Mermaid block 1 · source line 2"]);
+        let slice = diagram.targets.get(1).expect("statement");
+        assert_eq!(diagram.source.get(slice.range.clone()), Some("\"Slice\": 10"));
+    }
+
+    /// Every statement line of `source` is on a target, and no line is two kinds of target.
+    fn assert_every_statement_is_reachable(source: &str) -> Diagram {
+        let diagram = parse(1, 1, source);
+        let mut start = 0;
+        for (index, text) in source.lines().enumerate() {
+            let end = start + text.len();
+            let trimmed = text.trim();
+            let statement = !(trimmed.is_empty() || trimmed.starts_with("%%") || closer(trimmed));
+            let on_line: Vec<_> = diagram
+                .targets
+                .iter()
+                .filter(|target| {
+                    target.line == index + 1 || (target.range.start < end && target.range.end > start)
+                })
+                .collect();
+            if statement {
+                assert!(!on_line.is_empty(), "line {} {text:?}\n{source}", index + 1);
+            } else {
+                assert!(on_line.iter().all(|target| target.line != index + 1), "line {} {text:?}", index + 1);
+            }
+            if on_line.iter().any(|target| target.item == Item::Source) {
+                assert!(on_line.iter().all(|target| target.item == Item::Source), "line {}", index + 1);
+            }
+            start = end + 1;
+        }
+        diagram
+    }
+
+    #[test]
+    fn every_statement_of_every_diagram_kind_is_a_target() {
+        let flow = "flowchart LR\n  A[API] --> B\n  style A fill:#f9f\n  classDef hot fill:red\n  \
+            class B hot\n  linkStyle 0 stroke:red\n  click A callback\n  direction TB\n  %% comment\n\n  subgraph S\n    \
+            C\n  end\n  Z -->";
+        let sequence = "sequenceDiagram\n  autonumber\n  participant A\n  A->>B: hi\n  Note over A,B: hello\n  loop Every\n    \
+            A->>B: x\n  end\n  alt ok\n    B->>A: y\n  else bad\n    activate A\n    deactivate A\n  end\n  opt maybe\n    \
+            A-->>B: z\n  end\n  par one\n    A->>B: q\n  and two\n    B->>A: r\n  end";
+        let state = "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Running: go\n  state \"Running job\" as Running\n  \
+            Running : still going\n  state Check <<choice>>\n  state Working {\n    [*] --> Inner\n    Inner --> [*]\n  }\n  \
+            note right of Idle: waiting\n  note left of Running\n    long text\n    more text\n  end note\n  direction LR";
+        let class = "classDiagram\n  class Animal {\n    +String name\n    +move()\n  }\n  Animal <|-- Dog\n  <<interface>> Animal";
+        let er = "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER {\n    string name\n  }";
+        let gantt = "gantt\n  title A Gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task one :a1, 2014-01-01, 30d\n  \
+            Task two :after a1, 20d";
+        let others = [
+            "pie title Pets\n  \"Dogs\": 386",
+            "mindmap\n  root((mind))\n    child",
+            "timeline\n  title History\n  section Early\n  2002 : LinkedIn\n  2004 : Facebook : Google",
+            "gitGraph\n  commit id: \"A\"\n  branch dev\n  commit tag: \"v1\"\n  checkout main\n  merge dev",
+        ];
+        for source in [flow, sequence, state, class, er, gantt].into_iter().chain(others) {
+            assert_every_statement_is_reachable(source);
+        }
+        // Statements that are not nodes or links are source lines.
+        let diagram = parse(1, 1, flow);
+        let sources: Vec<_> = diagram
+            .targets
+            .iter()
+            .filter(|target| target.item == Item::Source)
+            .map(|target| source_text(flow, target))
+            .collect();
+        assert_eq!(
+            sources,
+            [
+                "flowchart LR",
+                "style A fill:#f9f",
+                "classDef hot fill:red",
+                "class B hot",
+                "linkStyle 0 stroke:red",
+                "click A callback",
+                "direction TB",
+                "Z -->"
+            ]
+        );
+        let titles: Vec<_> = [flow, sequence, state, class, er, gantt]
+            .iter()
+            .map(|source| parse(1, 1, source).title())
+            .chain(others.iter().map(|source| parse(1, 1, source).title()))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Flowchart",
+                "Sequence diagram",
+                "State diagram",
+                "Class diagram",
+                "ER diagram",
+                "Gantt chart",
+                "Diagram",
+                "Diagram",
+                "Timeline",
+                "Git graph"
+            ]
+        );
+    }
+
+    fn source_text<'a>(source: &'a str, target: &Target) -> &'a str {
+        source.get(target.range.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn front_matter_comments_and_closers_are_not_targets() {
+        let diagram =
+            parse(1, 1, "---\ntitle: X\n---\n%%{init: {}}%%\nflowchart LR\n  A --> B\n  %% note\n  end");
+        let lines: Vec<_> = diagram.targets.iter().map(|target| target.line).collect();
+        assert_eq!(lines, [5, 6, 6, 6]);
+    }
+
+    #[test]
+    fn flowcharts_list_the_header_first_then_structure_then_remaining_source_lines() {
+        let source = "flowchart LR\n  style A fill:red\n  A --> B\n  direction TB";
+        let diagram = parse(1, 1, source);
+        let identities: Vec<_> = diagram.targets.iter().map(Target::identity).collect();
+        assert_eq!(identities, ["source", "node A", "edge A → B", "node B", "source", "source"]);
+        let lines: Vec<_> = diagram.targets.iter().map(|target| target.line).collect();
+        assert_eq!(lines, [1, 3, 3, 3, 2, 4]);
+    }
+
+    #[test]
+    fn state_diagrams_map_states_transitions_composites_and_notes() {
+        let source = "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Running: go\n  state \"Running job\" as Running\n  \
+            Running : still going\n  state Check <<choice>>\n  state Working {\n    [*] --> Inner\n    Inner --> [*]\n  }\n  \
+            note right of Idle: waiting\n  note left of Running\n    long text\n    more text\n  end note\n  direction LR";
+        let diagram = parse(1, 1, source);
+        let feedback: Vec<_> = diagram.targets.iter().map(Target::feedback).collect();
+        assert_eq!(
+            feedback,
+            [
+                "Mermaid block 1 · source line 1",
+                "Mermaid block 1 · node Idle (“Idle”) · source line 2",
+                "Mermaid block 1 · edge [*] → Idle · source line 2",
+                "Mermaid block 1 · edge Idle → Running (“go”) · source line 3",
+                "Mermaid block 1 · node Running (“Running job”) · source line 4",
+                "Mermaid block 1 · source line 5",
+                "Mermaid block 1 · node Check (“Check”) · source line 6",
+                "Mermaid block 1 · subgraph Working (“Working”) · source line 7",
+                "Mermaid block 1 · node Inner (“Inner”) · source line 8",
+                "Mermaid block 1 · edge [*] → Inner · source line 8",
+                "Mermaid block 1 · edge Inner → [*] · source line 9",
+                "Mermaid block 1 · source line 11",
+                "Mermaid block 1 · source line 12",
+                "Mermaid block 1 · source line 16",
+            ]
+        );
+        let note = diagram.targets.get(12).expect("note block");
+        assert_eq!(
+            source_text(source, note),
+            "note left of Running\n    long text\n    more text\n  end note"
+        );
+        let mut number = 0;
+        let outline: Vec<_> =
+            (0..diagram.targets.len()).filter_map(|index| diagram.outline(index, &mut number)).collect();
+        assert_eq!(outline.get(7).map(String::as_str), Some("  subgraph Working"));
+        assert_eq!(outline.get(8).map(String::as_str), Some("    Inner"));
+        assert_eq!(outline.get(9).map(String::as_str), Some("      [*] → Inner"));
+        assert_eq!(
+            outline.get(12).map(String::as_str),
+            Some("  note left of Running ⏎ long text ⏎ more text ⏎ end note")
+        );
+        let target = |identity: &str| {
+            diagram.targets.iter().find(|target| target.identity() == identity).expect(identity)
+        };
+        assert_eq!(
+            diagram.context(target("node Inner")),
+            ["Subgraph: Working", "Incoming: [*]", "Outgoing: [*]"]
+        );
+        assert_eq!(diagram.context(target("edge [*] → Inner")), ["Subgraph: Working"]);
+        assert_eq!(diagram.context(target("node Idle")), ["Incoming: [*]", "Outgoing: Running (“go”)"]);
+        assert_eq!(diagram.context(note), Vec::<String>::new());
+    }
+
+    #[test]
+    fn source_rows_show_the_statement_with_its_true_offsets() {
+        let source = "classDiagram\n  class Animal {\n    +String name\n  }\n  note \"two\nlines\"";
+        let diagram = parse(1, 1, source);
+        let mut number = 0;
+        let rows: Vec<_> =
+            (0..diagram.targets.len()).filter_map(|index| diagram.outline(index, &mut number)).collect();
+        assert_eq!(
+            rows,
+            ["  classDiagram", "    class Animal {", "      +String name", "    note \"two", "  lines\""]
+        );
+        for (target, row) in diagram.targets.iter().zip(&rows) {
+            let offsets = diagram.outline_offsets(target, row);
+            assert_eq!(offsets.len(), row.chars().count());
+            let statement = row.trim_start();
+            let text: String = offsets
+                .iter()
+                .skip(row.chars().count() - statement.chars().count())
+                .map(|offset| source[offset.expect("source offset")..].chars().next().expect("char"))
+                .collect();
+            assert_eq!(text, statement);
+        }
+    }
+
+    #[test]
+    fn source_rows_keep_their_nesting_beyond_the_least_indented_line() {
+        let diagram = parse(
+            1,
+            1,
+            "classDiagram\n  class Animal {\n    +String name\n    +eat()\n  }\n  Animal <|-- Dog",
+        );
+        let mut number = 0;
+        let rows: Vec<_> =
+            (0..diagram.targets.len()).filter_map(|index| diagram.outline(index, &mut number)).collect();
+        assert_eq!(
+            rows,
+            ["  classDiagram", "  class Animal {", "    +String name", "    +eat()", "  Animal <|-- Dog"]
+        );
+        let member = diagram.targets.get(2).expect("member");
+        let offsets = diagram.outline_offsets(member, rows.get(2).expect("row"));
+        assert_eq!(offsets.iter().take(4).collect::<Vec<_>>(), [&Some(member.range.start); 4]);
+        assert_eq!(offsets.get(4), Some(&Some(member.range.start)));
+        assert_eq!(offsets.get(5), Some(&Some(member.range.start + 1)));
+    }
+
+    fn region(kind: RegionKind, id: &str, label: &str, cells: &[(usize, usize, usize)]) -> Region {
+        Region {
+            kind,
+            id: (!id.is_empty()).then(|| id.into()),
+            from: None,
+            to: None,
+            label: label.into(),
+            keyword: String::new(),
+            cells: cells.to_vec(),
+        }
+    }
+
+    fn link(from: &str, to: &str, cells: &[(usize, usize, usize)]) -> Region {
+        Region { from: Some(from.into()), to: Some(to.into()), ..region(RegionKind::Edge, "", "", cells) }
+    }
+
+    /// What the first hit at a cell says.
+    fn feedback_at(diagram: &Diagram, hits: &[Hit], row: usize, col: usize) -> Option<String> {
+        let hit = hits.iter().find(|(r, cols, _)| *r == row && cols.contains(&col))?;
+        diagram.targets.get(hit.2).map(Target::feedback)
+    }
+
+    #[test]
+    fn regions_place_nodes_by_id_and_parallel_links_by_order() {
+        let diagram = parse(1, 1, "flowchart LR\n  A[API] --> B\n  A -->|x| B\n  A --> B");
+        let regions = [
+            region(RegionKind::Node, "A", "API", &[(0, 0, 5), (1, 0, 5)]),
+            region(RegionKind::Node, "B", "B", &[(0, 10, 15)]),
+            link("A", "B", &[(2, 2, 4)]),
+            link("A", "B", &[(3, 2, 4)]),
+            link("A", "B", &[(4, 2, 4)]),
+        ];
+        let hits = locate(&[], &regions, &diagram);
+        let at = |row, col| feedback_at(&diagram, &hits, row, col);
+        assert_eq!(at(1, 2).as_deref(), Some("Mermaid block 1 · node A (“API”) · source line 2"));
+        assert_eq!(at(0, 12).as_deref(), Some("Mermaid block 1 · node B (“B”) · source line 2"));
+        assert_eq!(at(2, 3).as_deref(), Some("Mermaid block 1 · edge A → B · source line 2"));
+        assert_eq!(at(3, 3).as_deref(), Some("Mermaid block 1 · edge A → B (“x”) · source line 3"));
+        assert_eq!(at(4, 3).as_deref(), Some("Mermaid block 1 · edge A → B · source line 4"));
+        assert_eq!(at(2, 5), None);
+        assert_eq!(hits.len(), 6);
+    }
+
+    #[test]
+    fn notes_and_fragments_take_the_next_source_statement_naming_them() {
+        let source = "sequenceDiagram\n  Note over A,B: same\n  loop Retry\n    A->>B: x\n  end\n  Note over A: same\n  else\n  \
+            Note right of A: a<br>b";
+        let diagram = parse(1, 1, source);
+        let fragment = |keyword: &str, label: &str, row| Region {
+            keyword: keyword.into(),
+            ..region(RegionKind::Fragment, "", label, &[(row, 0, 8)])
+        };
+        let regions = [
+            region(RegionKind::Note, "", "same", &[(5, 0, 4)]),
+            region(RegionKind::Note, "", "same", &[(9, 0, 4)]),
+            region(RegionKind::Note, "", "a b", &[(14, 0, 3)]),
+            fragment("loop", "Retry", 7),
+            fragment("else", "", 12),
+        ];
+        let hits = locate(&[], &regions, &diagram);
+        let at = |row| feedback_at(&diagram, &hits, row, 1);
+        assert_eq!(at(5).as_deref(), Some("Mermaid block 1 · source line 2"));
+        assert_eq!(at(9).as_deref(), Some("Mermaid block 1 · source line 6"));
+        assert_eq!(at(14).as_deref(), Some("Mermaid block 1 · source line 8"));
+        assert_eq!(at(7).as_deref(), Some("Mermaid block 1 · source line 3"));
+        assert_eq!(at(12).as_deref(), Some("Mermaid block 1 · source line 7"));
+    }
+
+    #[test]
+    fn overlapping_cells_belong_to_the_higher_priority_target() {
+        let diagram = parse(1, 1, "flowchart LR\n  subgraph S\n    A --> B\n  end");
+        let regions = [
+            region(RegionKind::Subgraph, "S", "S", &[(1, 0, 12)]),
+            link("A", "B", &[(1, 4, 9)]),
+            region(RegionKind::Node, "A", "A", &[(1, 2, 6)]),
+        ];
+        let hits = locate(&[], &regions, &diagram);
+        let at = |col| feedback_at(&diagram, &hits, 1, col).unwrap_or_default();
+        assert!(at(3).contains("node A"), "{}", at(3));
+        assert!(at(5).contains("node A"), "{}", at(5));
+        assert!(at(7).contains("edge A → B"), "{}", at(7));
+        assert!(at(1).contains("subgraph S") && at(10).contains("subgraph S"));
+        assert_eq!(hits.len(), 4, "{hits:?}");
+        // A group the renderer names by label only still finds its frame.
+        let hits = locate(&[], &[region(RegionKind::Subgraph, "", "S", &[(1, 0, 3)])], &diagram);
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn a_target_without_a_region_is_found_by_its_label_outside_claimed_cells() {
+        let diagram = parse(1, 1, "flowchart LR\n  A --> B\n  C[Cache]");
+        let picture = ["Cache  Cache".to_owned()];
+        let hits = locate(&picture, &[region(RegionKind::Node, "A", "A", &[(0, 0, 5)])], &diagram);
+        assert_eq!(
+            feedback_at(&diagram, &hits, 0, 8).as_deref(),
+            Some("Mermaid block 1 · node C (“Cache”) · source line 3")
+        );
+        assert_eq!(
+            feedback_at(&diagram, &hits, 0, 2).as_deref(),
+            Some("Mermaid block 1 · node A (“A”) · source line 2")
+        );
+        assert_eq!(hits.len(), 2);
+    }
+
+    #[test]
+    fn gantt_timeline_and_git_source_lines_carry_the_text_a_drawing_shows() {
+        let labels = |source: &str| -> Vec<String> {
+            parse(1, 1, source).targets.iter().map(|target| target.label.clone()).collect()
+        };
+        assert_eq!(
+            labels(
+                "gantt\n  title A Gantt\n  dateFormat YYYY-MM-DD\n  axisFormat %H:%M\n  section S\n  Task one :a1, 2014-01-01, 30d"
+            ),
+            ["", "A Gantt", "", "", "S", "Task one"]
+        );
+        assert_eq!(
+            labels(
+                "timeline\n  title History\n  section Early\n  2002 : LinkedIn\n  2004 : Facebook : Google\n  : More"
+            ),
+            ["", "History", "Early", "2002", "2004", "More"]
+        );
+        assert_eq!(
+            labels(
+                "gitGraph\n  commit id: \"A\"\n  branch dev\n  commit tag: \"v1\"\n  checkout main\n  commit"
+            ),
+            ["", "A", "dev", "v1", "", ""]
+        );
+    }
+
+    #[test]
+    fn stored_targets_deserialize_and_export_as_before() {
+        let node: Target = serde_json::from_value(serde_json::json!({
+            "kind": "node", "block": 3, "line": 7, "id": "API", "label": "Public API"
+        }))
+        .expect("saved node");
+        assert_eq!(node.feedback(), "Mermaid block 3 · node API (“Public API”) · source line 7");
+        let edge: Target = serde_json::from_value(serde_json::json!({
+            "kind": "edge", "block": 3, "line": 8, "from": "API", "to": "DB", "label": ""
+        }))
+        .expect("saved edge");
+        assert_eq!(edge.feedback(), "Mermaid block 3 · edge API → DB · source line 8");
+        let source: Target = serde_json::from_value(
+            serde_json::json!({ "kind": "source", "block": 3, "line": 9, "label": "" }),
+        )
+        .expect("source line");
+        assert_eq!(source.feedback(), "Mermaid block 3 · source line 9");
+        assert_eq!(serde_json::to_value(&source).expect("stored").get("kind"), Some(&"source".into()));
     }
 }

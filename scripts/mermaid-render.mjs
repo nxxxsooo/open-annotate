@@ -84,6 +84,476 @@ var BorderChars = {
   heavy: border("┏┓┗┛━┃┳┻┣┫╋")
 };
 
+// vendor/merman/src/core/geometry.ts
+var DIRECTION_AXIS = {
+  left: "x",
+  right: "x",
+  up: "y",
+  down: "y"
+};
+var DIRECTION_SIGN = {
+  left: -1,
+  right: 1,
+  up: -1,
+  down: 1
+};
+var DIRECTION_SIDE = {
+  left: "left",
+  right: "right",
+  up: "top",
+  down: "bottom"
+};
+var OPPOSITE_SIDE = {
+  left: "right",
+  right: "left",
+  top: "bottom",
+  bottom: "top"
+};
+function point(x, y) {
+  return { x, y };
+}
+function diagramBoundsFromRect(left, top, width, height) {
+  return {
+    left,
+    top,
+    width,
+    height,
+    centerX: left + Math.floor(width / 2),
+    centerY: top + Math.floor(height / 2)
+  };
+}
+function translateDiagramBounds(bounds, dx, dy) {
+  bounds.left += dx;
+  bounds.top += dy;
+  bounds.centerX += dx;
+  bounds.centerY += dy;
+}
+function diagramBoundsFromBounds(bounds) {
+  if (bounds.length === 0)
+    return;
+  const left = Math.min(...bounds.map((bound) => bound.left));
+  const top = Math.min(...bounds.map((bound) => bound.top));
+  const right = Math.max(...bounds.map((bound) => bound.left + bound.width));
+  const bottom = Math.max(...bounds.map((bound) => bound.top + bound.height));
+  return diagramBoundsFromRect(left, top, right - left, bottom - top);
+}
+function diagramBoundsFromPoints(points) {
+  if (points.length === 0)
+    return;
+  const left = Math.min(...points.map((point2) => point2.x));
+  const top = Math.min(...points.map((point2) => point2.y));
+  const right = Math.max(...points.map((point2) => point2.x));
+  const bottom = Math.max(...points.map((point2) => point2.y));
+  return diagramBoundsFromRect(left, top, right - left + 1, bottom - top + 1);
+}
+function coordinate(point2, axis) {
+  return point2[axis];
+}
+function withCoordinate(point2, axis, value) {
+  return axis === "x" ? { x: value, y: point2.y } : { x: point2.x, y: value };
+}
+function shiftPoint(point2, direction, distance = 1) {
+  switch (direction) {
+    case "left":
+      return { x: point2.x - distance, y: point2.y };
+    case "right":
+      return { x: point2.x + distance, y: point2.y };
+    case "up":
+      return { x: point2.x, y: point2.y - distance };
+    case "down":
+      return { x: point2.x, y: point2.y + distance };
+  }
+}
+function clampPoint(point2, min = { x: 0, y: 0 }) {
+  return { x: Math.max(min.x, point2.x), y: Math.max(min.y, point2.y) };
+}
+function samePoint(left, right) {
+  return left.x === right.x && left.y === right.y;
+}
+function directionAxis(direction) {
+  return DIRECTION_AXIS[direction];
+}
+function directionSign(direction) {
+  return DIRECTION_SIGN[direction];
+}
+function sideForDirection(direction) {
+  return DIRECTION_SIDE[direction];
+}
+function oppositeSide(side) {
+  return OPPOSITE_SIDE[side];
+}
+function directionBetween(from, to) {
+  if (from.y === to.y) {
+    if (to.x > from.x)
+      return "right";
+    if (to.x < from.x)
+      return "left";
+  }
+  if (from.x === to.x) {
+    if (to.y > from.y)
+      return "down";
+    if (to.y < from.y)
+      return "up";
+  }
+  return;
+}
+function boundsCenter(bounds) {
+  return point(bounds.centerX, bounds.centerY);
+}
+function boundsSidePoint(bounds, side, surface = "outside") {
+  switch (side) {
+    case "left":
+      return point(bounds.left - (surface === "outside" ? 1 : 0), bounds.centerY);
+    case "right":
+      return point(bounds.left + bounds.width - (surface === "outside" ? 0 : 1), bounds.centerY);
+    case "top":
+      return point(bounds.centerX, bounds.top - (surface === "outside" ? 1 : 0));
+    case "bottom":
+      return point(bounds.centerX, bounds.top + bounds.height - (surface === "outside" ? 0 : 1));
+  }
+}
+function centerCoordinate(bounds, axis) {
+  return axis === "x" ? bounds.centerX : bounds.centerY;
+}
+function snapCoordinate(source, target, tolerance) {
+  return Math.abs(source - target) <= tolerance ? target : source;
+}
+function pathThrough(points) {
+  const path = [];
+  for (const next of points) {
+    if (!path.length || !samePoint(path[path.length - 1], next))
+      path.push(point(next.x, next.y));
+  }
+  return path;
+}
+function lane(axis, coordinate2) {
+  return { axis, coordinate: coordinate2 };
+}
+function pathViaLane(start, routeLane, end) {
+  return pathThrough([
+    start,
+    withCoordinate(start, routeLane.axis, routeLane.coordinate),
+    withCoordinate(end, routeLane.axis, routeLane.coordinate),
+    end
+  ]);
+}
+function dominantAxis(start, end) {
+  return Math.abs(end.x - start.x) >= Math.abs(end.y - start.y) ? "x" : "y";
+}
+function terminalLane(start, end, axis, terminalClearance) {
+  const startCoordinate = coordinate(start, axis);
+  const endCoordinate = coordinate(end, axis);
+  const delta = endCoordinate - startCoordinate;
+  const sign = Math.sign(delta);
+  if (sign === 0)
+    return endCoordinate;
+  return endCoordinate - sign * Math.min(terminalClearance, Math.max(1, Math.abs(delta) - 1));
+}
+function orthogonalPath(start, end, options = {}) {
+  if (start.x === end.x || start.y === end.y)
+    return pathThrough([start, end]);
+  const laneAxis = options.preferredAxis ?? dominantAxis(start, end);
+  return pathViaLane(start, lane(laneAxis, terminalLane(start, end, laneAxis, options.terminalClearance ?? 4)), end);
+}
+function segmentBetween(from, to) {
+  const direction = directionBetween(from, to);
+  if (!direction)
+    return;
+  return {
+    from,
+    to,
+    axis: directionAxis(direction),
+    direction,
+    length: Math.abs(coordinate(to, directionAxis(direction)) - coordinate(from, directionAxis(direction)))
+  };
+}
+function walkOrthogonalSegment(from, to, includeStart, visit) {
+  const direction = directionBetween(from, to);
+  if (!direction)
+    return;
+  const dx = direction === "right" ? 1 : direction === "left" ? -1 : 0;
+  const dy = direction === "down" ? 1 : direction === "up" ? -1 : 0;
+  let cursor = includeStart ? from : point(from.x + dx, from.y + dy);
+  while (!samePoint(cursor, to)) {
+    if (visit(cursor) === false)
+      return;
+    cursor = point(cursor.x + dx, cursor.y + dy);
+  }
+}
+function orthogonalPathPoints(points) {
+  const path = [];
+  for (let index = 1;index < points.length; index++) {
+    const from = points[index - 1];
+    const to = points[index];
+    const direction = directionBetween(from, to);
+    if (!direction)
+      continue;
+    const dx = direction === "right" ? 1 : direction === "left" ? -1 : 0;
+    const dy = direction === "down" ? 1 : direction === "up" ? -1 : 0;
+    let cursor = path.length === 0 ? point(from.x, from.y) : point(from.x + dx, from.y + dy);
+    while (true) {
+      path.push(cursor);
+      if (samePoint(cursor, to))
+        break;
+      cursor = point(cursor.x + dx, cursor.y + dy);
+    }
+  }
+  return path;
+}
+function orderedSpan(left, right) {
+  return left <= right ? { start: left, end: right } : { start: right, end: left };
+}
+function segmentSpan(segment) {
+  return orderedSpan(coordinate(segment.from, segment.axis), coordinate(segment.to, segment.axis));
+}
+function pointOnSegment(segment, coordinateValue) {
+  return withCoordinate(segment.from, segment.axis, coordinateValue);
+}
+function insetSpan(span, amount) {
+  return { start: span.start + amount, end: span.end - amount };
+}
+function spanCapacity(span) {
+  return Math.max(0, span.end - span.start + 1);
+}
+function centeredSpanStart(span, width) {
+  return span.start + Math.floor((spanCapacity(span) - width) / 2);
+}
+function midpoint(span) {
+  return Math.round((span.start + span.end) / 2);
+}
+function advanceCoordinate(origin, direction, distance) {
+  return origin + directionSign(direction) * distance;
+}
+function beforeNearestCoordinate(points, axis, direction, clearance) {
+  const coordinates = points.map((point2) => coordinate(point2, axis));
+  const nearest = directionSign(direction) > 0 ? Math.min(...coordinates) : Math.max(...coordinates);
+  return advanceCoordinate(nearest, direction, -clearance);
+}
+function afterFarthestCoordinate(points, axis, direction, clearance) {
+  const coordinates = points.map((point2) => coordinate(point2, axis));
+  const farthest = directionSign(direction) > 0 ? Math.max(...coordinates) : Math.min(...coordinates);
+  return advanceCoordinate(farthest, direction, clearance);
+}
+function keepBefore(preferred, boundary, direction) {
+  return directionSign(direction) > 0 ? Math.min(preferred, boundary) : Math.max(preferred, boundary);
+}
+function keepAfter(preferred, boundary, direction) {
+  return directionSign(direction) > 0 ? Math.max(preferred, boundary) : Math.min(preferred, boundary);
+}
+
+// node_modules/ansi-regex/index.js
+var ST = String.raw`(?:\u001B\u005C|\u009C)`;
+var stringControls = String.raw`\u0018\u001A\u001B\u0080-\u009F`;
+var osc = String.raw`(?:\u001B\]|\u009D)[^\u0007${stringControls}]*(?:\u0007|${ST})`;
+var controlString = String.raw`(?:\u001B[PX^_k]|[\u0090\u0098\u009E\u009F])[^${stringControls}]*${ST}`;
+var linuxPalette = String.raw`\u001B\](?:P[\dA-Fa-f]{7}|R)(?:\u0007|${ST})?`;
+var csi = String.raw`(?:\u001B\[|\u009B)[\u0030-\u003F]*[\u0020-\u002F]*[\u0040-\u007E]`;
+var escape = String.raw`\u001B(?:[\u0020-\u002F]+[\u0030-\u007E]|[\dA-PR-TZcf-oq-uy=><~|}])`;
+var pattern = `${linuxPalette}|${osc}|${controlString}|${csi}|${escape}`;
+function ansiRegex({ onlyFirst = false } = {}) {
+  return new RegExp(pattern, onlyFirst ? undefined : "g");
+}
+
+// node_modules/strip-ansi/index.js
+var regex = ansiRegex();
+function stripAnsi(string) {
+  if (typeof string !== "string") {
+    throw new TypeError(`Expected a \`string\`, got \`${typeof string}\``);
+  }
+  if (!string.includes("\x1B") && !string.includes("")) {
+    return string;
+  }
+  return string.replace(regex, "");
+}
+
+// node_modules/get-east-asian-width/lookup-data.js
+var ambiguousMinimalCodePoint = 161;
+var ambiguousMaximumCodePoint = 1114109;
+var ambiguousRanges = [161, 161, 164, 164, 167, 168, 170, 170, 173, 174, 176, 180, 182, 186, 188, 191, 198, 198, 208, 208, 215, 216, 222, 225, 230, 230, 232, 234, 236, 237, 240, 240, 242, 243, 247, 250, 252, 252, 254, 254, 257, 257, 273, 273, 275, 275, 283, 283, 294, 295, 299, 299, 305, 307, 312, 312, 319, 322, 324, 324, 328, 331, 333, 333, 338, 339, 358, 359, 363, 363, 462, 462, 464, 464, 466, 466, 468, 468, 470, 470, 472, 472, 474, 474, 476, 476, 593, 593, 609, 609, 708, 708, 711, 711, 713, 715, 717, 717, 720, 720, 728, 731, 733, 733, 735, 735, 768, 879, 913, 929, 931, 937, 945, 961, 963, 969, 1025, 1025, 1040, 1103, 1105, 1105, 8208, 8208, 8211, 8214, 8216, 8217, 8220, 8221, 8224, 8226, 8228, 8231, 8240, 8240, 8242, 8243, 8245, 8245, 8251, 8251, 8254, 8254, 8308, 8308, 8319, 8319, 8321, 8324, 8364, 8364, 8451, 8451, 8453, 8453, 8457, 8457, 8467, 8467, 8470, 8470, 8481, 8482, 8486, 8486, 8491, 8491, 8531, 8532, 8539, 8542, 8544, 8555, 8560, 8569, 8585, 8585, 8592, 8601, 8632, 8633, 8658, 8658, 8660, 8660, 8679, 8679, 8704, 8704, 8706, 8707, 8711, 8712, 8715, 8715, 8719, 8719, 8721, 8721, 8725, 8725, 8730, 8730, 8733, 8736, 8739, 8739, 8741, 8741, 8743, 8748, 8750, 8750, 8756, 8759, 8764, 8765, 8776, 8776, 8780, 8780, 8786, 8786, 8800, 8801, 8804, 8807, 8810, 8811, 8814, 8815, 8834, 8835, 8838, 8839, 8853, 8853, 8857, 8857, 8869, 8869, 8895, 8895, 8978, 8978, 9312, 9449, 9451, 9547, 9552, 9587, 9600, 9615, 9618, 9621, 9632, 9633, 9635, 9641, 9650, 9651, 9654, 9655, 9660, 9661, 9664, 9665, 9670, 9672, 9675, 9675, 9678, 9681, 9698, 9701, 9711, 9711, 9733, 9734, 9737, 9737, 9742, 9743, 9756, 9756, 9758, 9758, 9792, 9792, 9794, 9794, 9824, 9825, 9827, 9829, 9831, 9834, 9836, 9837, 9839, 9839, 9886, 9887, 9919, 9919, 9926, 9933, 9935, 9939, 9941, 9953, 9955, 9955, 9960, 9961, 9963, 9969, 9972, 9972, 9974, 9977, 9979, 9980, 9982, 9983, 10045, 10045, 10102, 10111, 11094, 11097, 12872, 12879, 57344, 63743, 65024, 65039, 65533, 65533, 127232, 127242, 127248, 127277, 127280, 127337, 127344, 127373, 127375, 127376, 127387, 127404, 917760, 917999, 983040, 1048573, 1048576, 1114109];
+var fullwidthMinimalCodePoint = 12288;
+var fullwidthMaximumCodePoint = 65510;
+var fullwidthRanges = [12288, 12288, 65281, 65376, 65504, 65510];
+var wideMinimalCodePoint = 4352;
+var wideMaximumCodePoint = 262141;
+var wideRanges = [4352, 4447, 8986, 8987, 9001, 9002, 9193, 9196, 9200, 9200, 9203, 9203, 9725, 9726, 9748, 9749, 9776, 9783, 9800, 9811, 9855, 9855, 9866, 9871, 9875, 9875, 9889, 9889, 9898, 9899, 9917, 9918, 9924, 9925, 9934, 9934, 9940, 9940, 9962, 9962, 9970, 9971, 9973, 9973, 9978, 9978, 9981, 9981, 9989, 9989, 9994, 9995, 10024, 10024, 10060, 10060, 10062, 10062, 10067, 10069, 10071, 10071, 10133, 10135, 10160, 10160, 10175, 10175, 11035, 11036, 11088, 11088, 11093, 11093, 11904, 11929, 11931, 12019, 12032, 12245, 12272, 12287, 12289, 12350, 12353, 12438, 12441, 12543, 12549, 12591, 12593, 12686, 12688, 12773, 12783, 12830, 12832, 12871, 12880, 42124, 42128, 42182, 43360, 43388, 44032, 55203, 63744, 64255, 65040, 65049, 65072, 65106, 65108, 65126, 65128, 65131, 94176, 94180, 94192, 94198, 94208, 101594, 101631, 101664, 101760, 101874, 101888, 102801, 102816, 102866, 110576, 110579, 110581, 110587, 110589, 110590, 110592, 110888, 110898, 110898, 110928, 110930, 110933, 110933, 110948, 110952, 110960, 111355, 119552, 119638, 119648, 119670, 126980, 126980, 127183, 127183, 127374, 127374, 127377, 127386, 127406, 127406, 127488, 127490, 127504, 127547, 127552, 127560, 127568, 127569, 127584, 127589, 127744, 127776, 127789, 127797, 127799, 127868, 127870, 127891, 127904, 127946, 127951, 127955, 127968, 127984, 127988, 127988, 127992, 128062, 128064, 128064, 128066, 128252, 128255, 128317, 128331, 128334, 128336, 128359, 128378, 128378, 128405, 128406, 128420, 128420, 128507, 128591, 128640, 128709, 128716, 128716, 128720, 128722, 128725, 128729, 128732, 128735, 128747, 128748, 128756, 128764, 128986, 128986, 128992, 129003, 129008, 129008, 129292, 129338, 129340, 129349, 129351, 129535, 129648, 129660, 129664, 129734, 129736, 129736, 129740, 129757, 129759, 129771, 129775, 129786, 131072, 196605, 196608, 262141];
+
+// node_modules/get-east-asian-width/utilities.js
+var isInRange = (ranges, codePoint) => {
+  let low = 0;
+  let high = Math.floor(ranges.length / 2) - 1;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const i = mid * 2;
+    if (codePoint < ranges[i]) {
+      high = mid - 1;
+    } else if (codePoint > ranges[i + 1]) {
+      low = mid + 1;
+    } else {
+      return true;
+    }
+  }
+  return false;
+};
+
+// node_modules/get-east-asian-width/lookup.js
+var commonCjkCodePoint = 19968;
+var [wideFastPathStart, wideFastPathEnd] = /* @__PURE__ */ findWideFastPathRange(wideRanges);
+function findWideFastPathRange(ranges) {
+  let fastPathStart = ranges[0];
+  let fastPathEnd = ranges[1];
+  for (let index = 0;index < ranges.length; index += 2) {
+    const start = ranges[index];
+    const end = ranges[index + 1];
+    if (commonCjkCodePoint >= start && commonCjkCodePoint <= end) {
+      return [start, end];
+    }
+    if (end - start > fastPathEnd - fastPathStart) {
+      fastPathStart = start;
+      fastPathEnd = end;
+    }
+  }
+  return [fastPathStart, fastPathEnd];
+}
+var isAmbiguous = (codePoint) => {
+  if (codePoint < ambiguousMinimalCodePoint || codePoint > ambiguousMaximumCodePoint) {
+    return false;
+  }
+  return isInRange(ambiguousRanges, codePoint);
+};
+var isFullwidth = (codePoint) => {
+  if (codePoint < fullwidthMinimalCodePoint || codePoint > fullwidthMaximumCodePoint) {
+    return false;
+  }
+  return isInRange(fullwidthRanges, codePoint);
+};
+var isWide = (codePoint) => {
+  if (codePoint >= wideFastPathStart && codePoint <= wideFastPathEnd) {
+    return true;
+  }
+  if (codePoint < wideMinimalCodePoint || codePoint > wideMaximumCodePoint) {
+    return false;
+  }
+  return isInRange(wideRanges, codePoint);
+};
+
+// node_modules/get-east-asian-width/index.js
+function validate(codePoint) {
+  if (!Number.isSafeInteger(codePoint)) {
+    throw new TypeError(`Expected a code point, got \`${typeof codePoint}\`.`);
+  }
+}
+function eastAsianWidth(codePoint, { ambiguousAsWide = false } = {}) {
+  validate(codePoint);
+  if (isFullwidth(codePoint) || isWide(codePoint) || ambiguousAsWide && isAmbiguous(codePoint)) {
+    return 2;
+  }
+  return 1;
+}
+
+// node_modules/string-width/index.js
+var import_emoji_regex = __toESM(require_emoji_regex(), 1);
+var segmenter = new Intl.Segmenter;
+var defaultIgnorableCodePointRegex = /^\p{Default_Ignorable_Code_Point}$/u;
+function stringWidth(string, options = {}) {
+  if (typeof string !== "string" || string.length === 0) {
+    return 0;
+  }
+  const {
+    ambiguousIsNarrow = true,
+    countAnsiEscapeCodes = false
+  } = options;
+  if (!countAnsiEscapeCodes) {
+    string = stripAnsi(string);
+  }
+  if (string.length === 0) {
+    return 0;
+  }
+  let width = 0;
+  const eastAsianWidthOptions = { ambiguousAsWide: !ambiguousIsNarrow };
+  for (const { segment: character } of segmenter.segment(string)) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint <= 31 || codePoint >= 127 && codePoint <= 159) {
+      continue;
+    }
+    if (codePoint >= 8203 && codePoint <= 8207 || codePoint === 65279) {
+      continue;
+    }
+    if (codePoint >= 768 && codePoint <= 879 || codePoint >= 6832 && codePoint <= 6911 || codePoint >= 7616 && codePoint <= 7679 || codePoint >= 8400 && codePoint <= 8447 || codePoint >= 65056 && codePoint <= 65071) {
+      continue;
+    }
+    if (codePoint >= 55296 && codePoint <= 57343) {
+      continue;
+    }
+    if (codePoint >= 65024 && codePoint <= 65039) {
+      continue;
+    }
+    if (defaultIgnorableCodePointRegex.test(character)) {
+      continue;
+    }
+    if (import_emoji_regex.default().test(character)) {
+      width += 2;
+      continue;
+    }
+    width += eastAsianWidth(codePoint, eastAsianWidthOptions);
+  }
+  return width;
+}
+
+// vendor/merman/src/core/text-lines.ts
+function parseDiagramTextLines(value) {
+  return value.split(/<br\s*\/?>/i).map((line) => {
+    const runs = [];
+    const source = line.trim();
+    const tag = /<(\/?)(i|em|b|strong)\s*>/gi;
+    let italic = false;
+    let bold = false;
+    let offset = 0;
+    for (const match of source.matchAll(tag)) {
+      if (match.index > offset)
+        runs.push({ text: source.slice(offset, match.index), italic, bold });
+      const open = match[1] === "";
+      if (/^(?:i|em)$/i.test(match[2]))
+        italic = open;
+      if (/^(?:b|strong)$/i.test(match[2]))
+        bold = open;
+      offset = match.index + match[0].length;
+    }
+    if (offset < source.length)
+      runs.push({ text: source.slice(offset), italic, bold });
+    return { text: runs.map((run) => run.text).join(""), runs };
+  });
+}
+function splitDiagramLines(value) {
+  return parseDiagramTextLines(value).map((line) => line.text);
+}
+
+// vendor/merman/src/core/text.ts
+function diagramTextWidth(value) {
+  return stringWidth(value);
+}
+var DIAGRAM_LABEL_PADDING_X = 1;
+function padDiagramLabelLine(value) {
+  const padding = " ".repeat(DIAGRAM_LABEL_PADDING_X);
+  return `${padding}${value}${padding}`;
+}
+function measureDiagramLabelWidth(value, measure = diagramTextWidth) {
+  return Math.max(...splitDiagramLines(value).map((line) => measure(line) + DIAGRAM_LABEL_PADDING_X * 2));
+}
+var graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+function* diagramTextGraphemes(value) {
+  for (const { segment } of graphemeSegmenter.segment(value))
+    yield segment;
+}
+function measureDiagramTextBox(value, options = {}) {
+  const lines = splitDiagramLines(value);
+  const innerWidth = Math.max(...lines.map(diagramTextWidth), options.minInnerWidth ?? 1);
+  return {
+    width: innerWidth + (options.paddingX ?? 0) * 2,
+    height: lines.length + (options.paddingY ?? 0) * 2,
+    lines
+  };
+}
+
 // vendor/merman/src/diagnostics.ts
 class MermaidSyntaxError extends Error {
   kind;
@@ -1493,34 +1963,6 @@ function parseMermaidSequenceDiagram(content) {
   return { participants, messages, steps, groups };
 }
 
-// vendor/merman/src/core/text-lines.ts
-function parseDiagramTextLines(value) {
-  return value.split(/<br\s*\/?>/i).map((line) => {
-    const runs = [];
-    const source = line.trim();
-    const tag = /<(\/?)(i|em|b|strong)\s*>/gi;
-    let italic = false;
-    let bold = false;
-    let offset = 0;
-    for (const match of source.matchAll(tag)) {
-      if (match.index > offset)
-        runs.push({ text: source.slice(offset, match.index), italic, bold });
-      const open = match[1] === "";
-      if (/^(?:i|em)$/i.test(match[2]))
-        italic = open;
-      if (/^(?:b|strong)$/i.test(match[2]))
-        bold = open;
-      offset = match.index + match[0].length;
-    }
-    if (offset < source.length)
-      runs.push({ text: source.slice(offset), italic, bold });
-    return { text: runs.map((run) => run.text).join(""), runs };
-  });
-}
-function splitDiagramLines(value) {
-  return parseDiagramTextLines(value).map((line) => line.text);
-}
-
 // vendor/merman/src/state/endpoint.ts
 function stateDiagramStartMarkerId(scope) {
   return scope ? `${scope}.__start` : "__start";
@@ -1830,448 +2272,6 @@ function detectMermaidDiagram(content) {
   if (isMermaidTimelineDiagram(content))
     return "timeline";
   return;
-}
-
-// vendor/merman/src/core/geometry.ts
-var DIRECTION_AXIS = {
-  left: "x",
-  right: "x",
-  up: "y",
-  down: "y"
-};
-var DIRECTION_SIGN = {
-  left: -1,
-  right: 1,
-  up: -1,
-  down: 1
-};
-var DIRECTION_SIDE = {
-  left: "left",
-  right: "right",
-  up: "top",
-  down: "bottom"
-};
-var OPPOSITE_SIDE = {
-  left: "right",
-  right: "left",
-  top: "bottom",
-  bottom: "top"
-};
-function point(x, y) {
-  return { x, y };
-}
-function diagramBoundsFromRect(left, top, width, height) {
-  return {
-    left,
-    top,
-    width,
-    height,
-    centerX: left + Math.floor(width / 2),
-    centerY: top + Math.floor(height / 2)
-  };
-}
-function translateDiagramBounds(bounds, dx, dy) {
-  bounds.left += dx;
-  bounds.top += dy;
-  bounds.centerX += dx;
-  bounds.centerY += dy;
-}
-function diagramBoundsFromBounds(bounds) {
-  if (bounds.length === 0)
-    return;
-  const left = Math.min(...bounds.map((bound) => bound.left));
-  const top = Math.min(...bounds.map((bound) => bound.top));
-  const right = Math.max(...bounds.map((bound) => bound.left + bound.width));
-  const bottom = Math.max(...bounds.map((bound) => bound.top + bound.height));
-  return diagramBoundsFromRect(left, top, right - left, bottom - top);
-}
-function diagramBoundsFromPoints(points) {
-  if (points.length === 0)
-    return;
-  const left = Math.min(...points.map((point2) => point2.x));
-  const top = Math.min(...points.map((point2) => point2.y));
-  const right = Math.max(...points.map((point2) => point2.x));
-  const bottom = Math.max(...points.map((point2) => point2.y));
-  return diagramBoundsFromRect(left, top, right - left + 1, bottom - top + 1);
-}
-function coordinate(point2, axis) {
-  return point2[axis];
-}
-function withCoordinate(point2, axis, value) {
-  return axis === "x" ? { x: value, y: point2.y } : { x: point2.x, y: value };
-}
-function shiftPoint(point2, direction, distance = 1) {
-  switch (direction) {
-    case "left":
-      return { x: point2.x - distance, y: point2.y };
-    case "right":
-      return { x: point2.x + distance, y: point2.y };
-    case "up":
-      return { x: point2.x, y: point2.y - distance };
-    case "down":
-      return { x: point2.x, y: point2.y + distance };
-  }
-}
-function clampPoint(point2, min = { x: 0, y: 0 }) {
-  return { x: Math.max(min.x, point2.x), y: Math.max(min.y, point2.y) };
-}
-function samePoint(left, right) {
-  return left.x === right.x && left.y === right.y;
-}
-function directionAxis(direction) {
-  return DIRECTION_AXIS[direction];
-}
-function directionSign(direction) {
-  return DIRECTION_SIGN[direction];
-}
-function sideForDirection(direction) {
-  return DIRECTION_SIDE[direction];
-}
-function oppositeSide(side) {
-  return OPPOSITE_SIDE[side];
-}
-function directionBetween(from, to) {
-  if (from.y === to.y) {
-    if (to.x > from.x)
-      return "right";
-    if (to.x < from.x)
-      return "left";
-  }
-  if (from.x === to.x) {
-    if (to.y > from.y)
-      return "down";
-    if (to.y < from.y)
-      return "up";
-  }
-  return;
-}
-function boundsCenter(bounds) {
-  return point(bounds.centerX, bounds.centerY);
-}
-function boundsSidePoint(bounds, side, surface = "outside") {
-  switch (side) {
-    case "left":
-      return point(bounds.left - (surface === "outside" ? 1 : 0), bounds.centerY);
-    case "right":
-      return point(bounds.left + bounds.width - (surface === "outside" ? 0 : 1), bounds.centerY);
-    case "top":
-      return point(bounds.centerX, bounds.top - (surface === "outside" ? 1 : 0));
-    case "bottom":
-      return point(bounds.centerX, bounds.top + bounds.height - (surface === "outside" ? 0 : 1));
-  }
-}
-function centerCoordinate(bounds, axis) {
-  return axis === "x" ? bounds.centerX : bounds.centerY;
-}
-function snapCoordinate(source, target, tolerance) {
-  return Math.abs(source - target) <= tolerance ? target : source;
-}
-function pathThrough(points) {
-  const path = [];
-  for (const next of points) {
-    if (!path.length || !samePoint(path[path.length - 1], next))
-      path.push(point(next.x, next.y));
-  }
-  return path;
-}
-function lane(axis, coordinate2) {
-  return { axis, coordinate: coordinate2 };
-}
-function pathViaLane(start, routeLane, end) {
-  return pathThrough([
-    start,
-    withCoordinate(start, routeLane.axis, routeLane.coordinate),
-    withCoordinate(end, routeLane.axis, routeLane.coordinate),
-    end
-  ]);
-}
-function dominantAxis(start, end) {
-  return Math.abs(end.x - start.x) >= Math.abs(end.y - start.y) ? "x" : "y";
-}
-function terminalLane(start, end, axis, terminalClearance) {
-  const startCoordinate = coordinate(start, axis);
-  const endCoordinate = coordinate(end, axis);
-  const delta = endCoordinate - startCoordinate;
-  const sign = Math.sign(delta);
-  if (sign === 0)
-    return endCoordinate;
-  return endCoordinate - sign * Math.min(terminalClearance, Math.max(1, Math.abs(delta) - 1));
-}
-function orthogonalPath(start, end, options = {}) {
-  if (start.x === end.x || start.y === end.y)
-    return pathThrough([start, end]);
-  const laneAxis = options.preferredAxis ?? dominantAxis(start, end);
-  return pathViaLane(start, lane(laneAxis, terminalLane(start, end, laneAxis, options.terminalClearance ?? 4)), end);
-}
-function segmentBetween(from, to) {
-  const direction = directionBetween(from, to);
-  if (!direction)
-    return;
-  return {
-    from,
-    to,
-    axis: directionAxis(direction),
-    direction,
-    length: Math.abs(coordinate(to, directionAxis(direction)) - coordinate(from, directionAxis(direction)))
-  };
-}
-function walkOrthogonalSegment(from, to, includeStart, visit) {
-  const direction = directionBetween(from, to);
-  if (!direction)
-    return;
-  const dx = direction === "right" ? 1 : direction === "left" ? -1 : 0;
-  const dy = direction === "down" ? 1 : direction === "up" ? -1 : 0;
-  let cursor = includeStart ? from : point(from.x + dx, from.y + dy);
-  while (!samePoint(cursor, to)) {
-    if (visit(cursor) === false)
-      return;
-    cursor = point(cursor.x + dx, cursor.y + dy);
-  }
-}
-function orthogonalPathPoints(points) {
-  const path = [];
-  for (let index = 1;index < points.length; index++) {
-    const from = points[index - 1];
-    const to = points[index];
-    const direction = directionBetween(from, to);
-    if (!direction)
-      continue;
-    const dx = direction === "right" ? 1 : direction === "left" ? -1 : 0;
-    const dy = direction === "down" ? 1 : direction === "up" ? -1 : 0;
-    let cursor = path.length === 0 ? point(from.x, from.y) : point(from.x + dx, from.y + dy);
-    while (true) {
-      path.push(cursor);
-      if (samePoint(cursor, to))
-        break;
-      cursor = point(cursor.x + dx, cursor.y + dy);
-    }
-  }
-  return path;
-}
-function orderedSpan(left, right) {
-  return left <= right ? { start: left, end: right } : { start: right, end: left };
-}
-function segmentSpan(segment) {
-  return orderedSpan(coordinate(segment.from, segment.axis), coordinate(segment.to, segment.axis));
-}
-function pointOnSegment(segment, coordinateValue) {
-  return withCoordinate(segment.from, segment.axis, coordinateValue);
-}
-function insetSpan(span, amount) {
-  return { start: span.start + amount, end: span.end - amount };
-}
-function spanCapacity(span) {
-  return Math.max(0, span.end - span.start + 1);
-}
-function centeredSpanStart(span, width) {
-  return span.start + Math.floor((spanCapacity(span) - width) / 2);
-}
-function midpoint(span) {
-  return Math.round((span.start + span.end) / 2);
-}
-function advanceCoordinate(origin, direction, distance) {
-  return origin + directionSign(direction) * distance;
-}
-function beforeNearestCoordinate(points, axis, direction, clearance) {
-  const coordinates = points.map((point2) => coordinate(point2, axis));
-  const nearest = directionSign(direction) > 0 ? Math.min(...coordinates) : Math.max(...coordinates);
-  return advanceCoordinate(nearest, direction, -clearance);
-}
-function afterFarthestCoordinate(points, axis, direction, clearance) {
-  const coordinates = points.map((point2) => coordinate(point2, axis));
-  const farthest = directionSign(direction) > 0 ? Math.max(...coordinates) : Math.min(...coordinates);
-  return advanceCoordinate(farthest, direction, clearance);
-}
-function keepBefore(preferred, boundary, direction) {
-  return directionSign(direction) > 0 ? Math.min(preferred, boundary) : Math.max(preferred, boundary);
-}
-function keepAfter(preferred, boundary, direction) {
-  return directionSign(direction) > 0 ? Math.max(preferred, boundary) : Math.min(preferred, boundary);
-}
-
-// node_modules/ansi-regex/index.js
-var ST = String.raw`(?:\u001B\u005C|\u009C)`;
-var stringControls = String.raw`\u0018\u001A\u001B\u0080-\u009F`;
-var osc = String.raw`(?:\u001B\]|\u009D)[^\u0007${stringControls}]*(?:\u0007|${ST})`;
-var controlString = String.raw`(?:\u001B[PX^_k]|[\u0090\u0098\u009E\u009F])[^${stringControls}]*${ST}`;
-var linuxPalette = String.raw`\u001B\](?:P[\dA-Fa-f]{7}|R)(?:\u0007|${ST})?`;
-var csi = String.raw`(?:\u001B\[|\u009B)[\u0030-\u003F]*[\u0020-\u002F]*[\u0040-\u007E]`;
-var escape = String.raw`\u001B(?:[\u0020-\u002F]+[\u0030-\u007E]|[\dA-PR-TZcf-oq-uy=><~|}])`;
-var pattern = `${linuxPalette}|${osc}|${controlString}|${csi}|${escape}`;
-function ansiRegex({ onlyFirst = false } = {}) {
-  return new RegExp(pattern, onlyFirst ? undefined : "g");
-}
-
-// node_modules/strip-ansi/index.js
-var regex = ansiRegex();
-function stripAnsi(string) {
-  if (typeof string !== "string") {
-    throw new TypeError(`Expected a \`string\`, got \`${typeof string}\``);
-  }
-  if (!string.includes("\x1B") && !string.includes("")) {
-    return string;
-  }
-  return string.replace(regex, "");
-}
-
-// node_modules/get-east-asian-width/lookup-data.js
-var ambiguousMinimalCodePoint = 161;
-var ambiguousMaximumCodePoint = 1114109;
-var ambiguousRanges = [161, 161, 164, 164, 167, 168, 170, 170, 173, 174, 176, 180, 182, 186, 188, 191, 198, 198, 208, 208, 215, 216, 222, 225, 230, 230, 232, 234, 236, 237, 240, 240, 242, 243, 247, 250, 252, 252, 254, 254, 257, 257, 273, 273, 275, 275, 283, 283, 294, 295, 299, 299, 305, 307, 312, 312, 319, 322, 324, 324, 328, 331, 333, 333, 338, 339, 358, 359, 363, 363, 462, 462, 464, 464, 466, 466, 468, 468, 470, 470, 472, 472, 474, 474, 476, 476, 593, 593, 609, 609, 708, 708, 711, 711, 713, 715, 717, 717, 720, 720, 728, 731, 733, 733, 735, 735, 768, 879, 913, 929, 931, 937, 945, 961, 963, 969, 1025, 1025, 1040, 1103, 1105, 1105, 8208, 8208, 8211, 8214, 8216, 8217, 8220, 8221, 8224, 8226, 8228, 8231, 8240, 8240, 8242, 8243, 8245, 8245, 8251, 8251, 8254, 8254, 8308, 8308, 8319, 8319, 8321, 8324, 8364, 8364, 8451, 8451, 8453, 8453, 8457, 8457, 8467, 8467, 8470, 8470, 8481, 8482, 8486, 8486, 8491, 8491, 8531, 8532, 8539, 8542, 8544, 8555, 8560, 8569, 8585, 8585, 8592, 8601, 8632, 8633, 8658, 8658, 8660, 8660, 8679, 8679, 8704, 8704, 8706, 8707, 8711, 8712, 8715, 8715, 8719, 8719, 8721, 8721, 8725, 8725, 8730, 8730, 8733, 8736, 8739, 8739, 8741, 8741, 8743, 8748, 8750, 8750, 8756, 8759, 8764, 8765, 8776, 8776, 8780, 8780, 8786, 8786, 8800, 8801, 8804, 8807, 8810, 8811, 8814, 8815, 8834, 8835, 8838, 8839, 8853, 8853, 8857, 8857, 8869, 8869, 8895, 8895, 8978, 8978, 9312, 9449, 9451, 9547, 9552, 9587, 9600, 9615, 9618, 9621, 9632, 9633, 9635, 9641, 9650, 9651, 9654, 9655, 9660, 9661, 9664, 9665, 9670, 9672, 9675, 9675, 9678, 9681, 9698, 9701, 9711, 9711, 9733, 9734, 9737, 9737, 9742, 9743, 9756, 9756, 9758, 9758, 9792, 9792, 9794, 9794, 9824, 9825, 9827, 9829, 9831, 9834, 9836, 9837, 9839, 9839, 9886, 9887, 9919, 9919, 9926, 9933, 9935, 9939, 9941, 9953, 9955, 9955, 9960, 9961, 9963, 9969, 9972, 9972, 9974, 9977, 9979, 9980, 9982, 9983, 10045, 10045, 10102, 10111, 11094, 11097, 12872, 12879, 57344, 63743, 65024, 65039, 65533, 65533, 127232, 127242, 127248, 127277, 127280, 127337, 127344, 127373, 127375, 127376, 127387, 127404, 917760, 917999, 983040, 1048573, 1048576, 1114109];
-var fullwidthMinimalCodePoint = 12288;
-var fullwidthMaximumCodePoint = 65510;
-var fullwidthRanges = [12288, 12288, 65281, 65376, 65504, 65510];
-var wideMinimalCodePoint = 4352;
-var wideMaximumCodePoint = 262141;
-var wideRanges = [4352, 4447, 8986, 8987, 9001, 9002, 9193, 9196, 9200, 9200, 9203, 9203, 9725, 9726, 9748, 9749, 9776, 9783, 9800, 9811, 9855, 9855, 9866, 9871, 9875, 9875, 9889, 9889, 9898, 9899, 9917, 9918, 9924, 9925, 9934, 9934, 9940, 9940, 9962, 9962, 9970, 9971, 9973, 9973, 9978, 9978, 9981, 9981, 9989, 9989, 9994, 9995, 10024, 10024, 10060, 10060, 10062, 10062, 10067, 10069, 10071, 10071, 10133, 10135, 10160, 10160, 10175, 10175, 11035, 11036, 11088, 11088, 11093, 11093, 11904, 11929, 11931, 12019, 12032, 12245, 12272, 12287, 12289, 12350, 12353, 12438, 12441, 12543, 12549, 12591, 12593, 12686, 12688, 12773, 12783, 12830, 12832, 12871, 12880, 42124, 42128, 42182, 43360, 43388, 44032, 55203, 63744, 64255, 65040, 65049, 65072, 65106, 65108, 65126, 65128, 65131, 94176, 94180, 94192, 94198, 94208, 101594, 101631, 101664, 101760, 101874, 101888, 102801, 102816, 102866, 110576, 110579, 110581, 110587, 110589, 110590, 110592, 110888, 110898, 110898, 110928, 110930, 110933, 110933, 110948, 110952, 110960, 111355, 119552, 119638, 119648, 119670, 126980, 126980, 127183, 127183, 127374, 127374, 127377, 127386, 127406, 127406, 127488, 127490, 127504, 127547, 127552, 127560, 127568, 127569, 127584, 127589, 127744, 127776, 127789, 127797, 127799, 127868, 127870, 127891, 127904, 127946, 127951, 127955, 127968, 127984, 127988, 127988, 127992, 128062, 128064, 128064, 128066, 128252, 128255, 128317, 128331, 128334, 128336, 128359, 128378, 128378, 128405, 128406, 128420, 128420, 128507, 128591, 128640, 128709, 128716, 128716, 128720, 128722, 128725, 128729, 128732, 128735, 128747, 128748, 128756, 128764, 128986, 128986, 128992, 129003, 129008, 129008, 129292, 129338, 129340, 129349, 129351, 129535, 129648, 129660, 129664, 129734, 129736, 129736, 129740, 129757, 129759, 129771, 129775, 129786, 131072, 196605, 196608, 262141];
-
-// node_modules/get-east-asian-width/utilities.js
-var isInRange = (ranges, codePoint) => {
-  let low = 0;
-  let high = Math.floor(ranges.length / 2) - 1;
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const i = mid * 2;
-    if (codePoint < ranges[i]) {
-      high = mid - 1;
-    } else if (codePoint > ranges[i + 1]) {
-      low = mid + 1;
-    } else {
-      return true;
-    }
-  }
-  return false;
-};
-
-// node_modules/get-east-asian-width/lookup.js
-var commonCjkCodePoint = 19968;
-var [wideFastPathStart, wideFastPathEnd] = /* @__PURE__ */ findWideFastPathRange(wideRanges);
-function findWideFastPathRange(ranges) {
-  let fastPathStart = ranges[0];
-  let fastPathEnd = ranges[1];
-  for (let index = 0;index < ranges.length; index += 2) {
-    const start = ranges[index];
-    const end = ranges[index + 1];
-    if (commonCjkCodePoint >= start && commonCjkCodePoint <= end) {
-      return [start, end];
-    }
-    if (end - start > fastPathEnd - fastPathStart) {
-      fastPathStart = start;
-      fastPathEnd = end;
-    }
-  }
-  return [fastPathStart, fastPathEnd];
-}
-var isAmbiguous = (codePoint) => {
-  if (codePoint < ambiguousMinimalCodePoint || codePoint > ambiguousMaximumCodePoint) {
-    return false;
-  }
-  return isInRange(ambiguousRanges, codePoint);
-};
-var isFullwidth = (codePoint) => {
-  if (codePoint < fullwidthMinimalCodePoint || codePoint > fullwidthMaximumCodePoint) {
-    return false;
-  }
-  return isInRange(fullwidthRanges, codePoint);
-};
-var isWide = (codePoint) => {
-  if (codePoint >= wideFastPathStart && codePoint <= wideFastPathEnd) {
-    return true;
-  }
-  if (codePoint < wideMinimalCodePoint || codePoint > wideMaximumCodePoint) {
-    return false;
-  }
-  return isInRange(wideRanges, codePoint);
-};
-
-// node_modules/get-east-asian-width/index.js
-function validate(codePoint) {
-  if (!Number.isSafeInteger(codePoint)) {
-    throw new TypeError(`Expected a code point, got \`${typeof codePoint}\`.`);
-  }
-}
-function eastAsianWidth(codePoint, { ambiguousAsWide = false } = {}) {
-  validate(codePoint);
-  if (isFullwidth(codePoint) || isWide(codePoint) || ambiguousAsWide && isAmbiguous(codePoint)) {
-    return 2;
-  }
-  return 1;
-}
-
-// node_modules/string-width/index.js
-var import_emoji_regex = __toESM(require_emoji_regex(), 1);
-var segmenter = new Intl.Segmenter;
-var defaultIgnorableCodePointRegex = /^\p{Default_Ignorable_Code_Point}$/u;
-function stringWidth(string, options = {}) {
-  if (typeof string !== "string" || string.length === 0) {
-    return 0;
-  }
-  const {
-    ambiguousIsNarrow = true,
-    countAnsiEscapeCodes = false
-  } = options;
-  if (!countAnsiEscapeCodes) {
-    string = stripAnsi(string);
-  }
-  if (string.length === 0) {
-    return 0;
-  }
-  let width = 0;
-  const eastAsianWidthOptions = { ambiguousAsWide: !ambiguousIsNarrow };
-  for (const { segment: character } of segmenter.segment(string)) {
-    const codePoint = character.codePointAt(0);
-    if (codePoint <= 31 || codePoint >= 127 && codePoint <= 159) {
-      continue;
-    }
-    if (codePoint >= 8203 && codePoint <= 8207 || codePoint === 65279) {
-      continue;
-    }
-    if (codePoint >= 768 && codePoint <= 879 || codePoint >= 6832 && codePoint <= 6911 || codePoint >= 7616 && codePoint <= 7679 || codePoint >= 8400 && codePoint <= 8447 || codePoint >= 65056 && codePoint <= 65071) {
-      continue;
-    }
-    if (codePoint >= 55296 && codePoint <= 57343) {
-      continue;
-    }
-    if (codePoint >= 65024 && codePoint <= 65039) {
-      continue;
-    }
-    if (defaultIgnorableCodePointRegex.test(character)) {
-      continue;
-    }
-    if (import_emoji_regex.default().test(character)) {
-      width += 2;
-      continue;
-    }
-    width += eastAsianWidth(codePoint, eastAsianWidthOptions);
-  }
-  return width;
-}
-
-// vendor/merman/src/core/text.ts
-function diagramTextWidth(value) {
-  return stringWidth(value);
-}
-var DIAGRAM_LABEL_PADDING_X = 1;
-function padDiagramLabelLine(value) {
-  const padding = " ".repeat(DIAGRAM_LABEL_PADDING_X);
-  return `${padding}${value}${padding}`;
-}
-function measureDiagramLabelWidth(value, measure = diagramTextWidth) {
-  return Math.max(...splitDiagramLines(value).map((line) => measure(line) + DIAGRAM_LABEL_PADDING_X * 2));
-}
-var graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-function* diagramTextGraphemes(value) {
-  for (const { segment } of graphemeSegmenter.segment(value))
-    yield segment;
-}
-function measureDiagramTextBox(value, options = {}) {
-  const lines = splitDiagramLines(value);
-  const innerWidth = Math.max(...lines.map(diagramTextWidth), options.minInnerWidth ?? 1);
-  return {
-    width: innerWidth + (options.paddingX ?? 0) * 2,
-    height: lines.length + (options.paddingY ?? 0) * 2,
-    lines
-  };
 }
 
 // vendor/merman/src/core/canvas.ts
@@ -5197,9 +5197,6 @@ function createFlowchartDrawing(diagram, options = {}) {
       drawSubgraphLabel(grid, bound);
   }
   return { layout, grid };
-}
-function drawFlowchartDiagramGrid(diagram, options = {}) {
-  return createFlowchartDrawing(diagram, options).grid;
 }
 
 // vendor/merman/src/gantt/drawing.ts
@@ -8717,9 +8714,6 @@ function drawTransitionJunctionPlans(grid, diagram, bounds, renderPlans) {
     setCell2(grid, plan.bounds.left, plan.bounds.top, char, style);
   }
 }
-function drawStateDiagramGrid(sourceDiagram, options = {}) {
-  return createStateDiagramDrawing(sourceDiagram, options).grid;
-}
 function createStateDiagramDrawing(sourceDiagram, options = {}) {
   const direction = options.direction ?? sourceDiagram.direction;
   if (direction !== "LR" && direction !== "RL") {
@@ -8973,11 +8967,271 @@ function renderTimelineGridStyledText(grid, colors) {
 
 // scripts/mermaid-render.ts
 var LAYOUT_MAX_WIDTH = 120;
+
+class Footprint {
+  grid;
+  rows = new Map;
+  constructor(grid) {
+    this.grid = grid;
+  }
+  add(x, y, ink = false) {
+    if (x < 0 || y < 0 || x >= this.grid.width || y >= this.grid.height)
+      return;
+    if (ink && this.grid.getCell(x, y)?.char === " ")
+      return;
+    const row = this.rows.get(y) ?? new Set;
+    row.add(x);
+    this.rows.set(y, row);
+  }
+  span(y, start, end, ink = false) {
+    for (let x = start;x < end; x++)
+      this.add(x, y, ink);
+  }
+  rect(left, top, width, height) {
+    for (let y = top;y < top + height; y++)
+      this.span(y, left, left + width);
+  }
+  frame(left, top, width, height) {
+    this.span(top, left, left + width);
+    this.span(top + height - 1, left, left + width);
+    for (let y = top + 1;y < top + height - 1; y++) {
+      this.add(left, y);
+      this.add(left + width - 1, y);
+    }
+  }
+  cells(rowOffset, rowCount) {
+    const cells = [];
+    for (const y of [...this.rows.keys()].sort((a, b) => a - b)) {
+      const row = y - rowOffset;
+      if (row < 0 || row >= rowCount)
+        continue;
+      let start;
+      let previous = 0;
+      for (const x of [...this.rows.get(y)].sort((a, b) => a - b)) {
+        if (start !== undefined && x === previous + 1) {
+          previous = x;
+          continue;
+        }
+        if (start !== undefined)
+          cells.push([row, start, previous + 1]);
+        start = previous = x;
+      }
+      if (start !== undefined)
+        cells.push([row, start, previous + 1]);
+    }
+    return cells;
+  }
+}
+var plain = (label) => parseDiagramTextLines(label).map((line) => line.text).join(" ").trim();
+var withLabel = (region, label) => label ? { ...region, label } : region;
+var firstInkRow = (grid) => {
+  const row = grid.rows.findIndex((cells) => cells.some((cell) => cell.char !== " "));
+  return row < 0 ? 0 : row;
+};
+function flowchartRegions(drawing) {
+  const { layout, grid } = drawing;
+  const { diagram, bounds, subgraphBounds, routes } = layout;
+  const regions = [];
+  for (const node of diagram.nodes) {
+    const bound = bounds.get(node.id);
+    if (!bound)
+      continue;
+    const footprint = new Footprint(grid);
+    footprint.rect(bound.left, bound.top, bound.width, bound.height);
+    regions.push(withLabel({ kind: "node", id: node.id, footprint }, plain(node.label)));
+  }
+  for (const subgraph of diagram.subgraphs ?? []) {
+    const bound = subgraphBounds.get(subgraph.id);
+    if (!bound)
+      continue;
+    const footprint = new Footprint(grid);
+    footprint.frame(bound.left, bound.top, bound.width, bound.height);
+    if (bound.label) {
+      const lines = parseDiagramTextLines(bound.label);
+      const labelY = bound.labelSide === "top" ? bound.top : bound.top + bound.height - lines.length;
+      lines.forEach((line, index) => footprint.span(labelY + index, bound.left + 2, bound.left + 4 + diagramTextWidth(line.text)));
+    }
+    regions.push(withLabel({ kind: "subgraph", id: subgraph.id, footprint }, plain(subgraph.label)));
+  }
+  const edgeIndex = new Map(diagram.edges.map((edge, index) => [edge, index]));
+  const used = new Set;
+  const routed = [];
+  for (const route of routes) {
+    let index = edgeIndex.get(route.edge);
+    if (index === undefined || used.has(index)) {
+      index = diagram.edges.findIndex((edge, candidate) => !used.has(candidate) && !edge.orderOnly && edge.from === route.edge.from && edge.to === route.edge.to && edge.label === route.edge.label);
+      if (index < 0)
+        continue;
+    }
+    used.add(index);
+    routed.push({ index, route });
+  }
+  routed.sort((left, right) => left.index - right.index);
+  for (const { route } of routed) {
+    if (route.points.length < 2)
+      continue;
+    const footprint = new Footprint(grid);
+    for (let index = 1;index < route.points.length; index++) {
+      walkOrthogonalSegment(route.points[index - 1], route.points[index], true, (point2) => footprint.add(point2.x, point2.y, true));
+    }
+    const end = route.points[route.points.length - 1];
+    footprint.add(end.x, end.y, true);
+    if (route.edge.label) {
+      const point2 = flowchartRouteLabelLayout(route, diagramTextWidth).point;
+      parseDiagramTextLines(route.edge.label).forEach((line, index) => footprint.span(point2.y + index, point2.x + 1, point2.x + 1 + diagramTextWidth(line.text), true));
+    }
+    regions.push(withLabel({ kind: "edge", from: route.edge.from, to: route.edge.to, footprint }, plain(route.edge.label)));
+  }
+  return regions;
+}
+function sequenceRegions(plan, grid) {
+  const regions = [];
+  const { participantHeaderY } = plan.rows;
+  for (const placement of plan.participants) {
+    const footprint = new Footprint(grid);
+    placement.labelLines.forEach((line, index) => {
+      const start = Math.max(0, placement.centerX - Math.floor(diagramTextWidth(line) / 2));
+      footprint.span(participantHeaderY + index, start, start + diagramTextWidth(line));
+    });
+    regions.push(withLabel({ kind: "node", id: placement.participant.id, footprint }, placement.labelLines.map((line) => line.trim()).join(" ").trim()));
+  }
+  for (const step of plan.steps) {
+    const footprint = new Footprint(grid);
+    if (step.type === "message") {
+      if (step.inlineLabel) {
+        footprint.span(step.labelY, step.labelX + 1, step.labelX + 1 + diagramTextWidth(step.inlineLabel.slice(1, -1)));
+      } else {
+        step.labelLines.forEach((line, index) => footprint.span(step.labelY + index, step.labelX, step.labelX + diagramTextWidth(line)));
+      }
+      footprint.span(step.arrowY, step.leftX, step.rightX + 1);
+      regions.push(withLabel({ kind: "edge", from: step.message.from, to: step.message.to, footprint }, step.message.label));
+    } else if (step.type === "selfMessage") {
+      footprint.span(step.topY, step.centerX, step.rightX + 1);
+      step.labelLines.forEach((line, index) => {
+        const y = step.topY + index + 1;
+        footprint.span(y, step.centerX + 2, step.centerX + 2 + diagramTextWidth(line));
+        footprint.add(step.rightX, y);
+      });
+      footprint.span(step.bottomY, step.centerX, step.rightX + 1);
+      regions.push(withLabel({ kind: "edge", from: step.message.from, to: step.message.to, footprint }, step.message.label));
+    } else if (step.type === "note") {
+      step.textLines.forEach((line, index) => footprint.span(step.textY + index, step.textX, step.textX + diagramTextWidth(line)));
+      regions.push(withLabel({ kind: "note", footprint }, step.textLines.map((line) => line.trim()).join(" ").trim()));
+    } else if (step.type === "fragment" && step.fragment.kind !== "end" && step.labelText) {
+      const start = step.bounds.leftX + 2;
+      footprint.span(step.y, start, start + diagramTextWidth(step.labelText));
+      regions.push(withLabel({ kind: "fragment", keyword: step.fragment.kind, footprint }, step.fragment.label));
+    }
+  }
+  return regions;
+}
+var STATE_START = /(^|\.)__start$/;
+var STATE_END = /(^|\.)__end$/;
+function stateEndpoint(id, position) {
+  if (position === "from") {
+    if (STATE_START.test(id))
+      return "[*]";
+    if (STATE_END.test(id))
+      return id.replace(STATE_END, "");
+  } else {
+    if (STATE_END.test(id))
+      return "[*]";
+    if (STATE_START.test(id))
+      return id.replace(STATE_START, "");
+  }
+  return id;
+}
+function stateRegions(drawing, parsed) {
+  const { grid, diagram, layout, transitionPlans } = drawing;
+  const regions = [];
+  for (const state of diagram.states) {
+    if (state.kind !== "state" && state.kind !== "choice")
+      continue;
+    const bound = layout.bounds.get(state.id);
+    if (!bound)
+      continue;
+    const footprint = new Footprint(grid);
+    footprint.rect(bound.left, bound.top, bound.width, bound.height);
+    regions.push(withLabel({ kind: "node", id: state.id, footprint }, plain(state.label)));
+  }
+  for (const composite of diagram.composites) {
+    const bound = layout.compositeBounds.get(composite.id);
+    if (!bound)
+      continue;
+    const footprint = new Footprint(grid);
+    footprint.frame(bound.left, bound.top, bound.width, bound.height);
+    if (composite.label) {
+      footprint.span(bound.top, bound.left + 2, bound.left + 4 + diagramTextWidth(composite.label));
+    }
+    regions.push(withLabel({ kind: "subgraph", id: composite.id, footprint }, plain(composite.label)));
+  }
+  const sources = parsed.transitions;
+  let folded = sources.map((transition, index) => ({ ...transition, sources: new Set([index]) }));
+  const hidden = new Set(parsed.states.filter((state) => isHiddenCompositeMarker(state)).map((state) => state.id));
+  for (let changed = hidden.size > 0;changed; ) {
+    changed = false;
+    for (const marker of hidden) {
+      const incoming = folded.filter((transition) => transition.to === marker && transition.from !== marker);
+      const outgoing = folded.filter((transition) => transition.from === marker && transition.to !== marker);
+      if (incoming.length === 0 || outgoing.length === 0)
+        continue;
+      const skipped = new Set([...incoming, ...outgoing]);
+      folded = [
+        ...folded.filter((transition) => !skipped.has(transition)),
+        ...incoming.flatMap((left) => outgoing.map((right) => ({
+          from: left.from,
+          to: right.to,
+          label: [left.label, right.label].filter(Boolean).join("<br/>"),
+          sources: new Set([...left.sources, ...right.sources])
+        })))
+      ];
+      changed = true;
+      break;
+    }
+  }
+  const replayed = folded.length === diagram.transitions.length && folded.every((transition, index) => {
+    const visible = diagram.transitions[index];
+    return transition.from === visible.from && transition.to === visible.to && transition.label === visible.label;
+  });
+  const edges = replayed ? sources : diagram.transitions;
+  const provenance = replayed ? folded : diagram.transitions.map((_, index) => ({ sources: new Set([index]) }));
+  const footprints = edges.map(() => new Footprint(grid));
+  for (const plan of transitionPlans) {
+    const index = diagram.transitions.indexOf(plan.route.transition);
+    for (const source of index < 0 ? [] : provenance[index].sources) {
+      const footprint = footprints[source];
+      for (const cell of plan.cells)
+        footprint.add(cell.x, cell.y, true);
+      if (plan.label) {
+        const label = plan.label;
+        label.lines.forEach((line, lineIndex) => footprint.span(label.y + lineIndex, label.x, label.x + diagramTextWidth(line), true));
+      }
+    }
+  }
+  edges.forEach((transition, index) => {
+    regions.push(withLabel({
+      kind: "edge",
+      from: stateEndpoint(transition.from, "from"),
+      to: stateEndpoint(transition.to, "to"),
+      footprint: footprints[index]
+    }, plain(transition.label)));
+  });
+  for (const noteBound of layout.noteBounds) {
+    if (!layout.bounds.has(noteBound.note.target))
+      continue;
+    const footprint = new Footprint(grid);
+    footprint.rect(noteBound.left, noteBound.top, noteBound.width, noteBound.height);
+    regions.push(withLabel({ kind: "note", footprint }, noteBound.note.lines.map((line) => line.trim()).join(" ").trim()));
+  }
+  return regions;
+}
+var plainResult = (text) => ({ text, regions: [], top: 0 });
 function prepare(source, colors, layoutMaxWidth) {
   const compact = true;
   switch (detectMermaidDiagram(source)) {
-    case "flowchart":
-      return renderGridStyledText(drawFlowchartDiagramGrid(parseMermaidFlowchartDiagram(source), { compact, layoutMaxWidth }), resolveFlowchartStyleColors({
+    case "flowchart": {
+      const drawing = createFlowchartDrawing(parseMermaidFlowchartDiagram(source), { compact, layoutMaxWidth });
+      const text = renderGridStyledText(drawing.grid, resolveFlowchartStyleColors({
         node: colors.boxText ?? colors.primary,
         nodeBorder: colors.boxBorder ?? colors.muted,
         database: colors.boxText ?? colors.primary,
@@ -8987,16 +9241,18 @@ function prepare(source, colors, layoutMaxWidth) {
         group: colors.group ?? colors.muted,
         groupLabel: colors.groupText ?? colors.group ?? colors.muted
       }), { label: colors.labelBackground });
+      return { text, regions: flowchartRegions(drawing), top: firstInkRow(drawing.grid) };
+    }
     case "gitGraph":
-      return renderGitGraphGridStyledText(drawGitGraphDiagramGrid(parseMermaidGitGraphDiagram(source)), resolveGitGraphStyleColors({
+      return plainResult(renderGitGraphGridStyledText(drawGitGraphDiagramGrid(parseMermaidGitGraphDiagram(source)), resolveGitGraphStyleColors({
         primary: colors.primary,
         secondary: colors.secondary,
         muted: colors.muted,
         warning: colors.warning,
         text: colors.text
-      }));
+      })));
     case "gantt":
-      return renderGanttGridStyledText(drawGanttDiagramGrid(parseMermaidGanttDiagram(source), { layoutMaxWidth }), resolveGanttStyleColors({
+      return plainResult(renderGanttGridStyledText(drawGanttDiagramGrid(parseMermaidGanttDiagram(source), { layoutMaxWidth }), resolveGanttStyleColors({
         title: colors.text,
         axis: colors.muted,
         background: colors.background,
@@ -9005,9 +9261,11 @@ function prepare(source, colors, layoutMaxWidth) {
         active: colors.primary,
         critical: colors.warning,
         done: colors.muted
-      }));
-    case "sequence":
-      return renderSequenceGridStyledText(drawSequenceDiagramGrid(parseMermaidSequenceDiagram(source), { compact }), resolveSequenceStyleColors({
+      })));
+    case "sequence": {
+      const diagram = parseMermaidSequenceDiagram(source);
+      const grid = drawSequenceDiagramGrid(diagram, { compact });
+      const text = renderSequenceGridStyledText(grid, resolveSequenceStyleColors({
         participant: colors.primary,
         lifeline: colors.muted,
         group: colors.secondary,
@@ -9018,8 +9276,12 @@ function prepare(source, colors, layoutMaxWidth) {
         note: colors.note ?? colors.warning,
         noteBg: colors.noteBackground ?? colors.background
       }));
-    case "state":
-      return renderStateGridStyledText(drawStateDiagramGrid(parseMermaidStateDiagram(source), { layoutMaxWidth }), resolveStateStyleColors({
+      return { text, regions: sequenceRegions(createSequencePlacementPlan(diagram, { compact }), grid), top: 0 };
+    }
+    case "state": {
+      const parsed = parseMermaidStateDiagram(source);
+      const drawing = createStateDiagramDrawing(parsed, { layoutMaxWidth });
+      const text = renderStateGridStyledText(drawing.grid, resolveStateStyleColors({
         state: colors.boxText ?? colors.primary,
         stateBorder: colors.boxBorder ?? colors.primary,
         composite: colors.group ?? colors.muted,
@@ -9033,14 +9295,16 @@ function prepare(source, colors, layoutMaxWidth) {
         end: colors.marker ?? colors.muted,
         choice: colors.marker ?? colors.secondary
       }), { label: colors.labelBackground });
+      return { text, regions: stateRegions(drawing, parsed), top: firstInkRow(drawing.grid) };
+    }
     case "timeline":
-      return renderTimelineGridStyledText(drawTimelineDiagramGrid(parseMermaidTimelineDiagram(source)), resolveTimelineStyleColors({
+      return plainResult(renderTimelineGridStyledText(drawTimelineDiagramGrid(parseMermaidTimelineDiagram(source)), resolveTimelineStyleColors({
         title: colors.text,
         section: colors.secondary,
         period: colors.warning,
         spine: colors.muted,
         event: colors.primary
-      }));
+      })));
     default:
       return;
   }
@@ -9091,11 +9355,14 @@ function lines(text, background) {
       last.text = last.text.trimEnd();
   }
   const blank = (row) => row.every((run) => !run.text.trim());
-  while (rows.length && blank(rows[0]))
+  let shifted = 0;
+  while (rows.length && blank(rows[0])) {
     rows.shift();
+    shifted += 1;
+  }
   while (rows.length && blank(rows.at(-1)))
     rows.pop();
-  return rows;
+  return { rows, shifted };
 }
 var chunks = [];
 for await (const chunk of process.stdin)
@@ -9115,10 +9382,15 @@ var colors = given ? createOpenCodeDiagramPalette({
 var layoutMaxWidth = Math.max(1, Math.min(LAYOUT_MAX_WIDTH, Math.trunc(input.width)));
 var results = input.diagrams.map((source) => {
   try {
-    const text = prepare(source, colors, layoutMaxWidth);
-    if (!text)
+    const prepared = prepare(source, colors, layoutMaxWidth);
+    if (!prepared)
       return { error: "unsupported diagram" };
-    return { lines: lines(text, background) };
+    const { rows, shifted } = lines(prepared.text, background);
+    const regions = prepared.regions.map(({ footprint, ...region }) => ({
+      ...region,
+      cells: footprint.cells(prepared.top + shifted, rows.length)
+    }));
+    return { lines: rows, regions: regions.filter((region) => region.cells.length > 0) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

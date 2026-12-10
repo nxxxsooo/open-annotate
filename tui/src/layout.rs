@@ -87,7 +87,7 @@ impl Picture {
     fn set(&mut self, width: usize, drawing: Option<crate::mermaid::Drawing>) {
         self.width = width;
         self.drawn = drawing.map(|drawing| {
-            let hits = crate::mermaid::locate(&drawing.text, &self.diagram.targets);
+            let hits = crate::mermaid::locate(&drawing.text, &drawing.regions, &self.diagram);
             (drawing, hits)
         });
     }
@@ -340,7 +340,7 @@ impl DocLayout {
                     let mut message = 0;
                     for (index, target) in diagram.targets.iter().enumerate() {
                         if let Some(row) = diagram.outline(index, &mut message) {
-                            offsets.push(vec![Some(target.range.start); row.chars().count()]);
+                            offsets.push(diagram.outline_offsets(target, &row));
                             lines.push(Line::from(row));
                         }
                     }
