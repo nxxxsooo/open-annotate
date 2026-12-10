@@ -33,7 +33,8 @@ that opened the review.
 `/annotate <url | .html>` shows a notice: webpage review stays with the browser companion.
 
 A review is a side-panel tab that belongs to one session. The document is a snapshot
-taken when the review opens. Selecting text shows the preset bar:
+taken when the review opens. Selecting text shows the preset bar; each button shows its
+glyph followed by its key in small muted text, as the TUI toolbar does:
 
 | Preset | Key | Saved note |
 |---|---|---|
