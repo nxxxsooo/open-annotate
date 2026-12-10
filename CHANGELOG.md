@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.0 — Review replies and documents in OpenCode Desktop
 
 - Review replies and local documents in OpenCode Desktop 2.5+: `/annotate`,
   `/annotate-file`, `/annotate-pick` and `/annotate-selection` open a side-panel
