@@ -15,6 +15,7 @@ This unofficial OpenCode plugin bundles a native Rust [terminal reviewer](tui/RE
 | Host | Reviews | Entry point | Start here |
 |---|---|---|---|
 | OpenCode (bundled TUI) | AI replies, Markdown, text and config files | `/annotate`, `/annotate-file`, `/annotate-pick`, `/annotate-selection` | [OpenCode install](#opencode) |
+| OpenCode Desktop (side panel) | AI replies, Markdown, text and config files | the same four commands, or **+** → **Annotate reply or document** | [OpenCode Desktop](#opencode-desktop) |
 | Antigravity CLI (AGY) | AGY replies, Markdown, webpages | `/annotate` (hook or `annotate` skill), `agy-annotate` | [AGY install](#antigravity-cli-agy) |
 | Herdr / Herdr.app | Agent replies, files, pane terminal output | `prefix+a` (`annotate.review`), `annotate-tui herdr`, Herdr.app peek or pane | [Herdr](#herdr) |
 | Paseo | Agent replies, local documents | `/annotate`, `/annotate <file>`, Command Center | [Paseo](#paseo) |
@@ -185,6 +186,20 @@ An input method holds plain letters while composing, swallowing review keys such
 - Comment and edit boxes switch back to your writing source while open, and your previous source is restored afterwards.
 - Set `"inputSource": false` in plugin `options` to turn this off, or set a path to another helper supporting `input-source current|select|ascii`.
 - `Ctrl+E` also edits when an input method is active.
+
+## OpenCode Desktop
+
+OpenCode Desktop 2.5+ loads the plugin's GUI part from the same entry in the global `opencode.json(c)`; there is nothing else to install. OpenCode marks its GUI plugin API as experimental, so a later OpenCode release can require a plugin update. Verified with OpenCode 2.5.1.
+
+`/annotate`, `/annotate <path>`, `/annotate-file [query]`, `/annotate-pick` and `/annotate-selection` open the review as a tab in the session's side panel, drawn by OpenCode's own Markdown renderer. The document is a snapshot taken when the tab opens.
+
+- **Select and annotate**: drag across text, then click a preset or press its key: 👍 `a` looks good, 💬 `c` comment, ✅ `Enter` done, 👌 `g` get, ❓ `w` what?, ✗ `d` delete, ⧉ `y` copy the selected source. Esc dismisses the selection. In the comment box, Enter saves, Shift+Enter adds a line, `Ctrl+S` or `Cmd+S` saves and sends, and Esc cancels.
+- **Diagrams**: click a drawn Mermaid node, subgraph, link, link label, participant or message to annotate that target with the same presets.
+- **Notes**: the list beside the document numbers the notes in document order. Click one to scroll to its highlight, or hover it to edit or remove it.
+- **Send**: **Send N** delivers the unsent notes to the session the review was opened from, with the same text the terminal reviewer sends, and continues that session with `steer` / `resume: true`. Sent notes stay visible and dimmed; an edited note counts as new. **⋯** → **Copy feedback** copies the same text instead.
+- **Recovery**: a closed tab keeps its unsent notes. Opening the same reply or the same version of the document again restores them, also after restarting the app.
+
+Webpage review is not part of the desktop panel: `/annotate <url-or-html>` there points to the terminal client and the browser companion. Automatic review of long replies (`autoAnnotate`) applies to the terminal client only. A session on a remote server needs the plugin in that server's `opencode.json(c)`.
 
 ## Herdr
 

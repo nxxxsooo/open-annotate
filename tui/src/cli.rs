@@ -30,6 +30,8 @@ const USAGE: &str = "usage:
   annotate-tui --blocks <file.md>
   annotate-tui --annotate <file.md> <quote> <text> [comment|looks_good|delete] [--occurrence N]
   annotate-tui --annotate-block <file.md> <block> <text>
+  annotate-tui --targets <file.md>
+  annotate-tui --import <file.md> <notes.json>
   annotate-tui --snapshot <file.md> [cols rows scroll] [select-quote] [menu]
   annotate-tui config
   annotate-tui --version
@@ -75,6 +77,12 @@ fn open_app(path: &PathBuf, width: usize, interactive: bool) -> Result<App> {
     } else {
         App::open(open_file(path)?, width, delivery)
     }
+}
+
+/// The headless note commands address one document by byte offsets, never a folder.
+fn document(path: &Path) -> Result<PathBuf> {
+    anyhow::ensure!(!path.is_dir(), "{} is a folder; give a Markdown file", path.display());
+    Ok(path.to_path_buf())
 }
 
 fn parse_kind(s: Option<&str>) -> Kind {
@@ -140,6 +148,18 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             let block: usize = arg(2).and_then(|s| s.parse().ok()).context(USAGE)?;
             let body = arg(3).context(USAGE)?.to_owned();
             app.add_block_annotation(block, Kind::Comment, body)
+        }
+        Some("--targets") => {
+            let app = open_app(&document(&path(1)?)?, 100, false)?;
+            println!("{}", serde_json::to_string(&crate::mermaid::listing(app.diagram_targets()))?);
+            Ok(())
+        }
+        Some("--import") => {
+            let mut app = open_app(&document(&path(1)?)?, 100, false)?;
+            let notes = path(2)?;
+            let json =
+                std::fs::read_to_string(&notes).with_context(|| format!("reading {}", notes.display()))?;
+            app.import_notes(&json)
         }
         Some("--snapshot") => {
             let cols: u16 = arg(2).and_then(|s| s.parse().ok()).unwrap_or(140);

@@ -8,6 +8,7 @@ mod feedback;
 mod file_search;
 mod header;
 pub(crate) mod host;
+mod import;
 mod input;
 pub(crate) mod input_source;
 mod menu;
@@ -473,6 +474,14 @@ impl App {
     fn annotate(&mut self, range: Range<usize>, kind: Kind, body: String) -> Result<()> {
         let rendered = self.open.layout.rendered_in_range(&self.open.doc.source, &range);
         self.open.store.add(&self.open.doc, range, rendered, kind, body)?;
+        self.mark_unsent();
+        self.sync_tree_counts();
+        Ok(())
+    }
+
+    /// Annotate a Mermaid target: its source range and the anchor payload the export reads.
+    fn annotate_diagram(&mut self, target: &crate::mermaid::Target, kind: Kind, body: String) -> Result<()> {
+        self.open.store.add_diagram(&self.open.doc, target, kind, body)?;
         self.mark_unsent();
         self.sync_tree_counts();
         Ok(())

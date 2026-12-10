@@ -286,7 +286,7 @@ fn folder(count: usize) -> PathBuf {
 }
 
 /// One frame at `width` × `height`, as one string per screen row.
-fn draw_sized(app: &mut App, width: u16, height: u16) -> Vec<String> {
+pub(super) fn draw_sized(app: &mut App, width: u16, height: u16) -> Vec<String> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
     terminal.draw(|frame| app.draw(frame)).expect("draw");
     let buffer = terminal.backend().buffer();
@@ -1131,7 +1131,7 @@ fn recorded_message_app() -> (App, super::review_test_support::RecordingDelivery
     (app, delivery)
 }
 
-fn keys(app: &mut App, codes: &[KeyCode]) {
+pub(super) fn keys(app: &mut App, codes: &[KeyCode]) {
     for code in codes {
         app.handle_event(&Event::Key(KeyEvent::from(*code))).expect("key");
     }

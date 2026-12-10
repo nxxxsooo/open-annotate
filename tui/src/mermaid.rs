@@ -52,6 +52,25 @@ impl Target {
     }
 }
 
+/// A target as `--targets` lists it: its position in the document's targets and its
+/// source range in bytes.
+#[derive(Serialize)]
+pub(crate) struct Listed<'a> {
+    index: usize,
+    #[serde(flatten)]
+    target: &'a Target,
+    start: usize,
+    end: usize,
+}
+
+pub(crate) fn listing<'a>(targets: impl IntoIterator<Item = &'a Target>) -> Vec<Listed<'a>> {
+    targets
+        .into_iter()
+        .enumerate()
+        .map(|(index, target)| Listed { index, target, start: target.range.start, end: target.range.end })
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DiagramKind {
     Flow,

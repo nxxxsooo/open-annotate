@@ -102,7 +102,10 @@ pub(crate) fn quote(source: &str, range: &Range<usize>, joins: &[usize]) -> Stri
 
 /// 1-based line numbers of the first and last byte of `range`.
 pub(crate) fn line_span(source: &str, range: &Range<usize>) -> (usize, usize) {
-    let line_at = |offset: usize| source.get(..offset).map_or(1, |s| s.matches('\n').count() + 1);
+    // Count bytes: the last byte of a range that ends in a multi-byte character is not a
+    // character boundary.
+    let line_at =
+        |offset: usize| source.as_bytes().iter().take(offset).filter(|byte| **byte == b'\n').count() + 1;
     (line_at(range.start), line_at(range.end.saturating_sub(1).max(range.start)))
 }
 
@@ -171,6 +174,14 @@ mod tests {
             feedback("terminal · w1:p1", &entries),
             "# Annotations on terminal · w1:p1\n\n## Annotation 1\nComment on: \"ls\"\n> why\n\n"
         );
+    }
+
+    #[test]
+    fn a_range_ending_in_a_multibyte_character_keeps_its_line() {
+        let source = "one\n\n第三行：好\n";
+        let start = source.find("第三行").expect("present");
+        assert_eq!(line_span(source, &(start..start + "第三行".len())), (3, 3));
+        assert_eq!(line_span(source, &(0..start + "第三行".len())), (1, 3));
     }
 
     #[test]
