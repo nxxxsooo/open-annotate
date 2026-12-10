@@ -10,6 +10,10 @@ routing, native messaging and captured-session feedback delivery.
   Safari requires an App-Sandboxed extension: its standalone panel copies local
   rounds out instead of delivering to sessions. Chrome keeps native delivery.
 - Native reviewer: `tui/`; build with `npm run build:tui`, verify with `npm run check:tui`.
+- TUI Mermaid drawings come from OpenCode's renderer vendored unmodified in `vendor/merman/src`
+  (refresh from upstream, record the commit in its README). After changing it or
+  `scripts/mermaid-render.ts`, run `npm run build:mermaid` and commit the generated
+  `scripts/mermaid-render.mjs`.
 - Server entry: `server.ts` registers configuration so the single `opencode.json(c)`
   entry continues to supply plugin options to the TUI on OpenCode 2.2.
 - Desktop panel: `gui/` (Solid, OpenCode's experimental `./gui-experimental` part) with its
