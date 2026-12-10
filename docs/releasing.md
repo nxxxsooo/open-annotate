@@ -1,5 +1,23 @@
 # Releasing
 
+## 0.29.2 — Seven TUI toolbar buttons — 2026-12-10
+
+Mingjian asked the TUI toolbar to keep every preset now that the buttons are
+glyph-only, matching the desktop panel, and chose to ship without a dev try.
+The TUI shows 👍 💬 ✅ 👌 │ ❓ ✗ ⧉; hovering any button names it and its key, and
+the pending-selection footer only offers `esc dismiss`.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #43](https://github.com/nxxxsooo/open-annotate/pull/43) (change and version bump) merged as `a0f23f61342d81c2069628eb8e9c3dd4d9bcab97`, tagged `v0.29.2`. Browser protocol remains 13. |
+| Checks | `npm run check:tui` (new click test for ✗ and ⧉; hover test covers both groups) and `npm run check` (194 Node tests). [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/48552173729) and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/48553276229) passed all jobs. |
+| Publish | [Trusted publish run 48553294576](https://github.com/nxxxsooo/open-annotate/actions/runs/48553294576) succeeded with signed provenance at [transparency log index 4332228889](https://search.sigstore.dev/?logIndex=4332228889). [GitHub Release v0.29.2](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.29.2). The tarball returned 404 for several minutes after the publish. |
+| Registry | npm `latest` is `0.29.2` with the tagged `gitHead`. |
+| Maintainer install | `opencode plugin update` once the tarball served, then `opencode reload`; the plugin list and the bundled darwin-arm64 reviewer report `0.29.2`. |
+
+The Paseo plugin still pins `@nxxxsooo/open-annotate@0.25.0`. No live model
+turn, daily Chrome profile or installed Safari UI was exercised.
+
 ## 0.29.1 — Toolbar names on hover — 2026-12-10
 
 Mingjian dropped the inline key hints from both toolbars and asked for hover
