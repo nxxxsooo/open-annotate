@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.1 — Larger review dialog
+
+- The desktop review dialog fills the window, leaving a 24px margin, instead of
+  OpenCode's 880 by 680px cap for large dialogs.
+
 ## 0.31.0 — Desktop sessions in the browser companion
 
 - OpenCode Desktop sessions appear in the Chrome companion's session list. The

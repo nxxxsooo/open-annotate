@@ -32,7 +32,7 @@ that opened the review.
 
 `/annotate <url | .html>` shows a notice: webpage review stays with the browser companion.
 
-A review opens as a floating dialog (`ctx.dialogs.open`, `x-large`) that belongs to one
+A review opens as a floating dialog (`ctx.dialogs.open`, `x-large`, widened to the window less 24px) that belongs to one
 session. `q` sends its pending notes and closes it, or just closes it when nothing is
 pending; `Esc` and a click outside close it and keep unsent notes. The header's dock button
 moves the review into a side-panel tab, which behaves as described below. A review tab
