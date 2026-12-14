@@ -32,7 +32,11 @@ that opened the review.
 
 `/annotate <url | .html>` shows a notice: webpage review stays with the browser companion.
 
-A review is a side-panel tab that belongs to one session. The document is a snapshot
+A review opens as a floating dialog (`ctx.dialogs.open`, `x-large`) that belongs to one
+session. `q` sends its pending notes and closes it, or just closes it when nothing is
+pending; `Esc` and a click outside close it and keep unsent notes. The header's dock button
+moves the review into a side-panel tab, which behaves as described below. A review tab
+belongs to one session. The document is a snapshot
 taken when the review opens. Selecting text shows the preset bar of glyphs; hovering a
 button shows its name and key, as the TUI toolbar does:
 
