@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.2 — Medium review dialog
+
+- The desktop review dialog grows to at most 1200 by 820px (48px from the window
+  edges) instead of filling the window.
+
 ## 0.31.1 — Larger review dialog
 
 - The desktop review dialog fills the window, leaving a 24px margin, instead of

@@ -39,10 +39,10 @@
   flex-direction: column;
   gap: 8px;
 }
-/* The host caps x-large dialogs at 880 by 680px; a review takes nearly the whole window. */
+/* The host caps x-large dialogs at 880 by 680px; a review gets up to 1200 by 820px. */
 [data-slot="dialog-container"]:has(.oa-dialog) {
-  --dialog-height: calc(100vh - 48px) !important;
-  width: calc(100vw - 48px) !important;
+  --dialog-height: min(calc(100vh - 96px), 820px) !important;
+  width: min(calc(100vw - 96px), 1200px) !important;
 }
 
 .oa-dialog {
