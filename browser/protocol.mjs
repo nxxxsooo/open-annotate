@@ -51,6 +51,8 @@ export function safeUrl(input) {
 }
 // Sites such as Feishu watermark titles with invisible format characters.
 export const pageTitle = input => String(input).replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 500) || "Page"
+// Receiver IDs change across restarts; a session keeps its identity.
+export const sameSession = (a, b) => !!a?.sessionID && a.sessionID === b?.sessionID && (a.provider || "opencode") === (b.provider || "opencode")
 export function validateReview(review) {
   if (!review || review.version !== 2 || "page" in review ||
       !Array.isArray(review.annotations) || !review.annotations.length || review.annotations.length > 200) throw new Error("Invalid review envelope")

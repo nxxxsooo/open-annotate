@@ -1,6 +1,6 @@
 {
   "name": "@nxxxsooo/open-annotate",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "Unofficial OpenCode annotation plugin: review AI replies and Markdown in a bundled terminal reviewer or the OpenCode Desktop side panel; annotate webpages with the browser companion.",
   "license": "MIT",
   "type": "module",
@@ -52,6 +52,7 @@
     "input-source.mjs",
     "targets.mjs",
     "web-review.mjs",
+    "server-targets.mjs",
     "browser",
     "bridge/native-host.mjs",
     "bridge/receiver.mjs",

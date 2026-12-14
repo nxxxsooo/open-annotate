@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.31.0 — Desktop sessions in the browser companion
+
+- OpenCode Desktop sessions appear in the Chrome companion's session list. The
+  plugin registers each running top-level session from the plugin instance that
+  owns its location, skips subagent child sessions, keeps at most 20 (the least
+  recently run drops out), removes a deleted session and resubscribes when the
+  event stream fails.
+- The native host lists one row per session, preferring the receiver that can
+  create sessions, and the panel keeps the same destination when it re-registers
+  under a new receiver. Browser protocol stays 13.
+
 ## 0.30.0 — Floating review dialog in OpenCode Desktop
 
 - `/annotate`, `/annotate-file`, `/annotate-pick` and `/annotate-selection` open the

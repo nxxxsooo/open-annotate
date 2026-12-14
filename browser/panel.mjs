@@ -1,4 +1,4 @@
-import { PROTOCOL, areaLabel, markdown, mermaidLabel, validateReview } from "./protocol.mjs"
+import { PROTOCOL, areaLabel, markdown, mermaidLabel, sameSession, validateReview } from "./protocol.mjs"
 import { panelPolling, panelWindowID } from "./env.mjs"
 
 const $ = id => document.getElementById(id)
@@ -518,7 +518,8 @@ function sortedSessions() {
 }
 function sessionRow(target, offline = false) {
   const button = make("button"); button.type = "button"; button.className = "session-row"; button.dataset.targetId = target.id
-  button.setAttribute("aria-pressed", String(target.id === destination?.id)); button.title = `${target.title}\n${target.directory}`
+  const chosen = target.id === destination?.id || sameSession(target, destination)
+  button.setAttribute("aria-pressed", String(chosen)); button.title = `${target.title}\n${target.directory}`
   button.disabled = offline || locked() || outdated
   const time = offline ? "disconnected" : sessionSort === "created" ? target.created && `created ${ago(target.created)}` : ago(recency(target))
   const title = make("span", target.title), meta = make("span", [target.provider?.toUpperCase(), time, folder(target.directory)].filter(Boolean).join(" · "))
@@ -533,7 +534,8 @@ function renderSessions() {
   const limited = !query && !showAllSessions && matches.length > RECENT_SESSIONS
   const focused = document.activeElement?.closest?.("#targets [data-target-id]")?.dataset.targetId
   const rows = (limited ? matches.slice(0, RECENT_SESSIONS) : matches).map(target => sessionRow(target))
-  if (destination && !query && !targets.some(target => target.id === destination.id)) rows.unshift(sessionRow(destination, true))
+  // The same session can reappear under a newer receiver id; do not offer it twice or call it offline.
+  if (destination && !query && !targets.some(target => target.id === destination.id || sameSession(target, destination))) rows.unshift(sessionRow(destination, true))
   if (!rows.length) { const empty = make("p", query ? "No matching sessions." : "No live sessions."); empty.className = "hint"; rows.push(empty) }
   $("targets").replaceChildren(...rows)
   if (focused) $("targets").querySelector(`[data-target-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
