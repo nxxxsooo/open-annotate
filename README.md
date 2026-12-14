@@ -271,6 +271,7 @@ See [Local browser-enabled installation](#local-browser-enabled-installation) to
 **Session picker and connection**
 
 - Click the destination beside **To** to filter sessions by title or directory and sort by recent activity, creation, or title. The picker refreshes automatically with current titles.
+- OpenCode Desktop sessions appear in the list too: the plugin registers each session that is running, up to 20 (the least recently run drops out), and removes it when the session is deleted. Subagent child sessions are not listed.
 - **New session** creates an empty OpenCode session with the chosen OpenCode session's directory and model (or OpenCode home's selection) without starting a model turn.
 - **Disconnect** keeps the target named and notes local; choosing it again reconnects. A disconnected target never silently switches to another session.
 - Restarted receivers reconnect by stable provider/session identity and carry pending retry batches. Switching terminal tabs never changes the captured destination.
