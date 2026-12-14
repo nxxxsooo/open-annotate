@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.31.3 — Review dialog scales with the window
+## 0.31.4 — Review dialog scales with the window
 
 - The desktop review dialog takes 70% of the window width and 75% of its height,
   like Another's `/ref` dialog, never below OpenCode's 880 by 680px and always 32px
