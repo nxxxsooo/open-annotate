@@ -52,6 +52,7 @@
     "input-source.mjs",
     "targets.mjs",
     "web-review.mjs",
+    "server-targets.mjs",
     "browser",
     "bridge/native-host.mjs",
     "bridge/receiver.mjs",

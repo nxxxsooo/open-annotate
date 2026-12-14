@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { decodeStream, encode, request } from "./wire.mjs"
-import { listTargets } from "./receiver.mjs"
+import { listTargets, dedupeTargets } from "./receiver.mjs"
 import { installedManifestVersions } from "../scripts/chrome-companion.mjs"
 
 const configPath = process.argv[2]
@@ -26,7 +26,7 @@ decodeStream(process.stdin, async message => {
         Promise.all(probes),
         message.checkForUpdate === true ? installedManifestVersions(config.profileDirectory, config.extensionID) : [],
       ])
-      response = { ok: true, targets: live.filter(Boolean), ...(diskVersions.length ? { diskVersions } : {}) }
+      response = { ok: true, targets: dedupeTargets(live.filter(Boolean)), ...(diskVersions.length ? { diskVersions } : {}) }
     } else {
       const target = targets.find(target => target.id === message.targetID)
       if (!target) throw new Error("Paired session is offline; reopen it in OpenCode or AGY to reconnect")

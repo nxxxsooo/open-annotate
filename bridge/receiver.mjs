@@ -25,6 +25,18 @@ export async function listTargets(root = registryRoot()) {
   }
   return results
 }
+// A session can hold several receivers (TUI and server plugin); discovery keeps the newest.
+export function dedupeTargets(targets) {
+  const sessions = new Map(), result = []
+  for (const target of targets) {
+    if (!target.sessionID) { result.push(target); continue }
+    const key = `${target.provider || "opencode"}:${target.sessionID}`
+    const index = sessions.get(key)
+    if (index === undefined) { sessions.set(key, result.length); result.push(target); continue }
+    if ((target.registered ?? 0) > (result[index].registered ?? 0)) result[index] = target
+  }
+  return result
+}
 export async function createReceiver({ sessionID, title, directory, provider = "opencode", deliver, client, getInfo, createSession, root = registryRoot(), resume = true, onError = () => {} }) {
   await mkdir(root, { recursive: true, mode: 0o700 }); await chmod(root, 0o700)
   const id = randomUUID(), registered = Date.now(), socketPath = path.join(root, `${id}.sock`)
