@@ -1,5 +1,28 @@
 # Releasing
 
+## 0.31.3 — AGY conversation titles in the browser companion — 2026-12-14
+
+Mingjian asked to ship the fix. AGY browser targets showed the folder name
+(for example `prep-run`, `Tuning`) instead of the conversation title, because
+`agy/receiver.mjs` read `~/.gemini/antigravity-cli/annotations/<id>.pbtxt` once at
+registration, before AGY or Another wrote the title. The receiver now re-reads
+the title on every `info` probe, falling back to the passed title or the folder
+name. Browser protocol is unchanged. Prepared as 0.31.1, then renumbered twice
+(0.31.2, 0.31.3) as the dialog-size releases took those versions on `main` first.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #48](https://github.com/nxxxsooo/open-annotate/pull/48) (change and version bump) merged as `9c9e3f7b395eac609cfd8c5f84228fd2d8480d6f`, tagged `v0.31.3`. |
+| Checks | `npm run check` (204 Node tests, 102-file pack dry-run) and `npm run test:browser` passed locally; a new receiver test covers a title written after registration. On this Mac the two live `.pbtxt` files hold "12306 MCP Server Ticket Booking" and "1211｜Doc｜facts.md titles", the titles of the AGY sessions the panel listed as "Tuning" and "prep-run". [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49299722729) passed all jobs. [Main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49301144441) passed on attempt 3 after the macOS arm64 job was cancelled twice with no runner assigned. |
+| Publish | [Trusted publish run 49308386941](https://github.com/nxxxsooo/open-annotate/actions/runs/49308386941) succeeded on attempt 2 (the macOS arm64 job was cancelled with no runner on attempt 1, before the publish job) with signed provenance at [transparency log index 4400382062](https://search.sigstore.dev/?logIndex=4400382062). [GitHub Release v0.31.3](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.31.3). |
+| Registry | npm `latest` is `0.31.3` with the tagged `gitHead`, 107 files and SLSA provenance. |
+| Maintainer install | `opencode plugin update` (the first attempt errored, the second succeeded); the plugin list and the bundled darwin-arm64 reviewer report `0.31.3`. OpenCode was not reloaded. |
+
+AGY hooks run `agy/daemon.mjs` from the main checkout, so already-running AGY
+daemons keep the old code until their AGY session restarts; new AGY sessions show
+live titles once the main checkout is fast-forwarded. No live AGY session, model
+turn, daily Chrome profile or installed Safari UI was exercised.
+
 ## 0.31.2 — Medium review dialog — 2026-12-14
 
 Mingjian found the 0.31.1 dialog too big now that it filled the window. It grows
