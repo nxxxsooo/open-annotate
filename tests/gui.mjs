@@ -192,7 +192,18 @@ try {
     await until(() => !(document.querySelector("[data-component=composer-editor]")?.textContent ?? "").trim())
   }
   const tabs = () => page.$$eval("[data-slot=tabs-trigger-wrapper] [role=tab]", items => items.map(item => item.textContent.trim()))
-  const openTab = name => until(name => [...document.querySelectorAll("[data-slot=tabs-trigger-wrapper] [role=tab]")].some(tab => tab.textContent.trim() === name && tab.getAttribute("aria-selected") === "true"), name)
+  // Commands open a floating dialog; the panel steps dock it into a side-panel tab first.
+  const dock = async () => {
+    if (!await page.$("[role=dialog] [data-annotate-review]")) return
+    await page.click("[role=dialog] .oa-dock button")
+    await until(() => !document.querySelector("[role=dialog] [data-annotate-review]"))
+  }
+  const openTab = async name => {
+    await until(name => document.querySelector("[role=dialog] [data-annotate-review]") || [...document.querySelectorAll("[data-slot=tabs-trigger-wrapper] [role=tab]")].some(tab => tab.textContent.trim() === name && tab.getAttribute("aria-selected") === "true"), name)
+    await dock()
+    await opened(name)
+  }
+  const opened = name => until(name => [...document.querySelectorAll("[data-slot=tabs-trigger-wrapper] [role=tab]")].some(tab => tab.textContent.trim() === name && tab.getAttribute("aria-selected") === "true"), name)
   const closeTab = name => page.evaluate(name => [...document.querySelectorAll("[data-slot=tabs-trigger-wrapper]")].find(tab => tab.textContent.trim() === name).querySelector("[data-slot=tabs-close-button]").click(), name)
   const source = () => page.$eval(".oa-source", element => element.textContent.trim())
   const notes = () => page.$$eval(".oa-note", items => items.map(item => [
@@ -202,7 +213,7 @@ try {
   const toast = text => until(text => document.body.innerText.includes(text), text)
   // The side region animates open and diagrams draw late; coordinates are only good once they rest.
   const settled = () => until(() => {
-    const box = JSON.stringify(document.querySelector(".oa-doc")?.getBoundingClientRect())
+    const box = JSON.stringify((document.querySelector("[role=dialog] .oa-doc") ?? document.querySelector(".oa-doc"))?.getBoundingClientRect())
     const same = box === window.__box && performance.now() - window.__boxAt > 250
     if (box !== window.__box) { window.__box = box; window.__boxAt = performance.now() }
     return same
@@ -211,7 +222,7 @@ try {
   async function select(text) {
     await settled()
     const box = await page.evaluate(text => {
-      const root = document.querySelector(".oa-doc")
+      const root = document.querySelector("[role=dialog] .oa-doc") ?? document.querySelector(".oa-doc")
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
       const nodes = []
       let full = ""
@@ -291,7 +302,7 @@ try {
   assert.equal(await source(), "Reply")
   await page.waitForSelector(".oa-doc svg.pele-sequence")
   assert.equal(await sessionMessages(), 3, "a command starts no turn")
-  step("/annotate opens the latest reply as a side-panel tab")
+  step("/annotate opens the latest reply, and its dialog docks it as a side-panel tab")
 
   await select("bold paragraph with code")
   assert.equal(await page.$eval("[data-annotate-toolbar]", bar => bar.textContent), "👍💬✅👌❓✗⧉")
@@ -492,6 +503,28 @@ try {
   assert.equal(await sessionMessages(), 3, "no model turn ran")
   assert.deepEqual(problems, [])
   step("webpage and numbered targets are declined with a notice")
+
+  const tabsBefore = await tabs()
+  await slash("/annotate")
+  await page.waitForSelector("[role=dialog] [data-annotate-review] .oa-doc svg.pele-sequence")
+  assert.deepEqual(await tabs(), tabsBefore, "the dialog opens no tab")
+  await shot("dialog")
+  await page.keyboard.press("q")
+  await until(() => !document.querySelector("[role=dialog]"))
+  assert.equal(prompts.length, 3, "q without pending notes only closes")
+  await slash("/annotate")
+  await page.waitForSelector("[role=dialog] [data-annotate-review]")
+  await select("Third step")
+  await key("a")
+  await page.keyboard.press("q")
+  await toast("Sent 1 annotation.")
+  await until(() => !document.querySelector("[role=dialog]"))
+  assert.equal(prompts.length, 4)
+  assert.equal(prompts[3].url, `/api/session/${info.id}/prompt`)
+  assert.match(prompts[3].text, /Third step/)
+  assert.equal(await sessionMessages(), 3, "no model turn ran")
+  assert.deepEqual(problems, [])
+  step("the floating dialog sends its pending notes and closes on q")
 
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }])
   await page.evaluateOnNewDocument(() => {

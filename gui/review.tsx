@@ -3,7 +3,7 @@ import { usePlugin, type MountedSession, type PanelProps } from "@opencode/plugi
 import type { definition, Note, Review } from "./definition"
 import { createDocumentMap } from "./dom.mjs"
 import { describe, elementsOf, targetAt } from "./diagram.mjs"
-import { addNote, editNote, exported, glyph, markSent, ordered, pending, presetFor, presets, removeNote } from "./notes.mjs"
+import { addNote, editNote, exported, glyph, markSent, ordered, pending, presetFor, presets, removeNote, title } from "./notes.mjs"
 import { annotationCount, feedbackInput, feedbackSubject, whatSkills } from "../delivery.mjs"
 import { reviewRPC } from "../review-rpc.mjs"
 
@@ -46,7 +46,25 @@ export function ReviewPanel(props: PanelProps) {
   )
 }
 
-function ReviewBody(props: { review: Review; session: MountedSession }) {
+// The same reviewer as a floating dialog: `q` sends the pending notes and closes it.
+export function ReviewDialog(props: { id: string; session: MountedSession; close(): void; dock(): void }) {
+  const ctx = usePlugin<typeof definition>()
+  const review = createMemo(() => ctx.stores.reviews(props.session).value?.reviews.find(review => review.id === props.id) as Review | undefined,
+    undefined, { equals: (a, b) => a?.id === b?.id })
+  return (
+    <Show when={review()} keyed>
+      {item => (
+        <ctx.ui.Dialog title={title(item)} size="x-large">
+          <div class="oa-dialog">
+            <ReviewBody review={item} session={props.session} close={props.close} dock={props.dock} />
+          </div>
+        </ctx.ui.Dialog>
+      )}
+    </Show>
+  )
+}
+
+function ReviewBody(props: { review: Review; session: MountedSession; close?: () => void; dock?: () => void }) {
   const ctx = usePlugin<typeof definition>()
   const ui = ctx.ui
   // The review belongs to this session for its whole life; a later route never retargets it.
@@ -85,6 +103,7 @@ function ReviewBody(props: { review: Review; session: MountedSession }) {
     })
     observer.observe(doc, { childList: true, subtree: true, characterData: true })
     rebuild()
+    if (props.close) root.focus({ preventScroll: true })
     // A drag that starts in the document may end anywhere; other clicks never reselect.
     let dragging = false
     const press = () => { dragging = true }
@@ -215,8 +234,17 @@ function ReviewBody(props: { review: Review; session: MountedSession }) {
     } else if (preset.id === "comment") setComposing(true)
     else save(preset.kind!, preset.body!)
   }
+  const finish = () => {
+    if (!unsent().length) return props.close!()
+    void send().then(sent => sent && props.close!())
+  }
   const keydown = (event: KeyboardEvent) => {
     if ((event.target as HTMLElement).closest("textarea, input, button")) return
+    if (props.close && !composing() && event.key === "q" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing) {
+      event.preventDefault()
+      event.stopPropagation()
+      return finish()
+    }
     if (!selected()) return
     if (event.key === "Escape") {
       document.getSelection()?.removeAllRanges()
@@ -254,7 +282,7 @@ function ReviewBody(props: { review: Review; session: MountedSession }) {
   })
   const send = async () => {
     const list = unsent()
-    if (!list.length || sending()) return
+    if (!list.length || sending()) return false
     const sent = list.map(note => ({ id: note.id, body: note.body }))
     setSending(true)
     try {
@@ -268,8 +296,10 @@ function ReviewBody(props: { review: Review; session: MountedSession }) {
       update(review => markSent(review, sent))
       setActive(undefined)
       ctx.toast.show({ variant: "success", title: ctx.t("title"), description: ctx.plural("send.done", annotationCount(composed.feedback)) })
+      return true
     } catch (error) {
       failed(error)
+      return false
     } finally {
       setSending(false)
     }
@@ -341,12 +371,19 @@ function ReviewBody(props: { review: Review; session: MountedSession }) {
           <span title={props.review.source.filePath ?? label()}>{label()}</span>
         </div>
         <div class="oa-actions">
-          <ui.Button
-            size="small" variant={unsent().length ? "contrast" : "neutral"} busy={sending()}
-            disabled={!unsent().length} onClick={() => void send()}
-          >
-            {unsent().length ? ctx.t("send.count", { count: unsent().length }) : ctx.t("send")}
-          </ui.Button>
+          <Show when={props.dock}>
+            <span class="oa-dock">
+              <ui.IconButton icon="layout-right" size="small" variant="ghost-muted" label={ctx.t("dock")} onClick={() => props.dock!()} />
+            </span>
+          </Show>
+          <ui.Tooltip value={ctx.t(props.close ? "send.finish" : "send")} keys={props.close ? ["Q"] : []}>
+            <ui.Button
+              size="small" variant={unsent().length ? "contrast" : "neutral"} busy={sending()}
+              disabled={!unsent().length} onClick={() => props.close ? finish() : void send()}
+            >
+              {unsent().length ? ctx.t("send.count", { count: unsent().length }) : ctx.t("send")}
+            </ui.Button>
+          </ui.Tooltip>
           <ui.Menu
             label={ctx.t("menu")} icon="outline-dots" placement="bottom-end" disabled={!notes().length}
             items={[

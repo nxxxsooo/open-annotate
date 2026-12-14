@@ -3,7 +3,7 @@ import { Command, MenuItem, Panel, Style, type MountedSession, type PanelTab, ty
 import type { definition, Review } from "./definition"
 import css from "./style.css?inline"
 import { createReview, prune, sourceKey, title } from "./notes.mjs"
-import { ReviewPanel, rpcMessage } from "./review"
+import { ReviewDialog, ReviewPanel, rpcMessage } from "./review"
 import { findFiles } from "../files.mjs"
 import { compact, latestReply, preview, recentTexts } from "../replies.mjs"
 import { reviewRPC } from "../review-rpc.mjs"
@@ -36,19 +36,34 @@ export const setup: Plugin.Setup<typeof definition> = ctx => {
       let id = store.value?.reviews.find(review => review.key === key)?.id
       if (!id) {
         const review = createReview(source, { id: `r${crypto.randomUUID().slice(0, 8)}`, now: Date.now() })
-        id = review.id
+        id = review.id as string
         store.update(draft => {
           draft.reviews.push(review as any)
-          prune(draft.reviews, [...ctx.layout.stored(session), review.id])
+          prune(draft.reviews, [...ctx.layout.stored(session), ...floating, review.id])
         })
       }
-      ctx.layout.open(`${ctx.id}:${id}`, session)
+      float(session, id)
     }).catch(error => {
       if (ctx.signal.aborted) return
       ctx.toast.show({
         variant: "error", title: ctx.t("title"), duration: 15000,
         description: error?.type === "rpc.unavailable" ? ctx.t("notice.server") : rpcMessage(error),
       })
+    })
+  }
+  // Reviews open as a floating dialog; the dialog can hand its review to a side-panel tab.
+  const floating = new Set<string>()
+  function float(session: MountedSession, id: string) {
+    if (floating.has(id)) return
+    floating.add(id)
+    ctx.dialogs.open(dialog => {
+      onCleanup(() => floating.delete(id))
+      return (
+        <ReviewDialog
+          id={id} session={session} close={dialog.close}
+          dock={() => { dialog.close(); ctx.layout.open(`${ctx.id}:${id}`, session) }}
+        />
+      )
     })
   }
   const read = (session: MountedSession, path: string): Promise<Source> =>
