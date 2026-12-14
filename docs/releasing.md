@@ -1,5 +1,18 @@
 # Releasing
 
+## 0.31.2 — Medium review dialog — 2026-12-14
+
+Mingjian found the 0.31.1 dialog too big now that it filled the window. It grows
+to at most 1200 by 820px, 48px from the window edges.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #47](https://github.com/nxxxsooo/open-annotate/pull/47) (change and version bump) merged as `c36aef7f1929fd189777e0bf69ddb6f87aa0ff61`, tagged `v0.31.2`. Browser protocol unchanged. |
+| Checks | `npm run check` (203 Node tests), GUI unit tests and `npm run test:gui` (18 steps; dialog screenshot checked at 1200 by 820px). PR CI and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49298344302) passed all jobs. |
+| Publish | [Trusted publish run 49299884421](https://github.com/nxxxsooo/open-annotate/actions/runs/49299884421) succeeded with signed provenance at [transparency log index 4399228163](https://search.sigstore.dev/?logIndex=4399228163). [GitHub Release v0.31.2](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.31.2). |
+| Registry | npm `latest` is `0.31.2`. |
+| Maintainer install | `opencode plugin update` then `opencode reload`; the plugin list and the bundled darwin-arm64 reviewer report `0.31.2`. |
+
 ## 0.31.1 — Larger review dialog — 2026-12-14
 
 Mingjian asked for a bigger floating review. The dialog now fills the window
