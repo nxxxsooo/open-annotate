@@ -1,5 +1,29 @@
 # Releasing
 
+## 0.31.0 — Desktop sessions in the browser companion — 2026-12-14
+
+Mingjian waived his own dev try and asked to ship. OpenCode Desktop sessions
+appear in the Chrome companion's session list: the server plugin registers each
+running top-level session as a browser target from the plugin instance that owns
+its location, skips subagent child sessions, keeps at most 20 (the least recently
+run drops out), removes a deleted session and resubscribes when the event stream
+fails. The native host lists one row per session, and the panel treats a
+destination re-registered under a new receiver as the same session. Reload the
+Chrome extension after updating (the manifest version changed); browser protocol
+remains 13. Prepared as 0.30.0 and renumbered to 0.31.0 after the floating-dialog
+release took 0.30.0 on `main` first.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #45](https://github.com/nxxxsooo/open-annotate/pull/45) (change and version bump) merged as `2f17b40a5d9d8444a6f3ae62aba648bbad7ebe29`, tagged `v0.31.0`. |
+| Checks | `npm run check` (203 Node tests, 102-file pack dry-run), GUI unit tests (23) and `npm run test:browser` passed locally. An isolated `opencode serve` (OpenCode 2.5.1, own HOME and XDG directories, no credentials) loading the worktree registered exactly one target per top-level session across two directories (each plugin instance only its own location), skipped a child session, admitted a send over the receiver socket into the session inbox and removed the target when the session was deleted. [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49259594477) passed all jobs. [Main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49260937664) passed after rerunning the macOS arm64 job, cancelled with no runner assigned. |
+| Publish | [Trusted publish run 49264585884](https://github.com/nxxxsooo/open-annotate/actions/runs/49264585884) succeeded on attempt 2 (the Safari and macOS arm64 jobs were cancelled with no runner on attempt 1, before the publish job) with signed provenance at [transparency log index 4395259017](https://search.sigstore.dev/?logIndex=4395259017). [GitHub Release v0.31.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.31.0). The tarball took several minutes to become the registry's `latest`. |
+| Registry | npm `latest` is `0.31.0` with the tagged `gitHead`, 107 files and SLSA provenance. |
+| Maintainer install | `opencode plugin update`; the plugin list and the bundled darwin-arm64 reviewer report `0.31.0`. OpenCode was not reloaded; a running service keeps its loaded version until it reloads. |
+
+The Paseo plugin still pins `@nxxxsooo/open-annotate@0.25.0`. No live model turn,
+daily Chrome profile, OpenCode Desktop UI or installed Safari UI was exercised.
+
 ## 0.30.0 — Floating review dialog in OpenCode Desktop — 2026-12-14
 
 Mingjian asked to try floating-window annotation with `q` to send, then chose
