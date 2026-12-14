@@ -28,11 +28,13 @@ async function fixture(t, options = {}) {
   const root = await mkdtemp(path.join(base, "oa-"))
   t.after(() => rm(root, { recursive: true, force: true }))
   const sessions = new Map(), prompts = [], waiting = [], queued = []
+  let failures = options.failures ?? 0, subscriptions = 0
   const emit = event => {
     if (waiting.length) waiting.shift()({ value: event, done: false })
     else queued.push(event)
   }
   const context = {
+    location: { directory: "/workspace", ...options.location },
     session: {
       get: async ({ sessionID }) => {
         const session = sessions.get(sessionID)
@@ -42,6 +44,8 @@ async function fixture(t, options = {}) {
       prompt: async input => { prompts.push(input); return { id: input.id } },
     },
     event: { subscribe: ({ signal } = {}) => ({ [Symbol.asyncIterator]: () => ({ next: () => {
+      subscriptions++
+      if (failures > 0) { failures--; return Promise.reject(new Error("Event stream failed")) }
       if (queued.length) return Promise.resolve({ value: queued.shift(), done: false })
       if (signal?.aborted) return Promise.resolve({ done: true, value: undefined })
       return new Promise(resolve => {
@@ -50,13 +54,13 @@ async function fixture(t, options = {}) {
       })
     } }) }) },
   }
-  const targets = createServerTargets(context, { receiver: { root, resume: false }, ...options })
+  const targets = createServerTargets(context, { receiver: { root, resume: false }, retry: 5, limit: options.limit })
   t.after(() => targets.dispose())
   const live = () => listTargets(root).then(list => list.filter(target => target.sessionID))
   return {
-    root, prompts, emit, targets, live,
+    root, prompts, emit, targets, live, subscriptions: () => subscriptions,
     session(sessionID, value = {}) {
-      sessions.set(sessionID, { id: sessionID, title: sessionID, location: { directory: "/project" }, ...value })
+      sessions.set(sessionID, { id: sessionID, title: sessionID, location: { directory: "/workspace" }, ...value })
       emit({ type: "session.execution.started", data: { sessionID } })
     },
     async registered(sessionID) {
@@ -68,7 +72,7 @@ async function fixture(t, options = {}) {
 test("the server plugin registers an executing top-level session for feedback", async t => {
   const h = await fixture(t)
   assert.deepEqual(await h.live(), [], "historical sessions are not destinations")
-  h.session("ses_desktop", { title: "Desktop session", location: { directory: "/workspace" } })
+  h.session("ses_desktop", { title: "Desktop session" })
   const target = await h.registered("ses_desktop")
   assert.equal(target.title, "Desktop session")
   assert.equal(target.directory, "/workspace")
@@ -90,6 +94,41 @@ test("a subagent child session is never a destination", async t => {
   const target = await h.registered("ses_parent")
   assert.equal(target.sessionID, "ses_parent")
   assert.deepEqual((await h.live()).map(target => target.sessionID), ["ses_parent"])
+})
+
+test("only the plugin instance of the session's location registers it", async t => {
+  const h = await fixture(t)
+  h.session("ses_elsewhere", { location: { directory: "/other" } })
+  h.session("ses_workspace", { location: { directory: "/workspace", workspaceID: "wrk_1" } })
+  h.session("ses_here")
+  await h.registered("ses_here")
+  assert.deepEqual((await h.live()).map(target => target.sessionID), ["ses_here"])
+  const scoped = await fixture(t, { location: { directory: "/workspace", workspaceID: "wrk_1" } })
+  scoped.session("ses_here")
+  scoped.session("ses_workspace", { location: { directory: "/workspace", workspaceID: "wrk_1" } })
+  await scoped.registered("ses_workspace")
+  assert.deepEqual((await scoped.live()).map(target => target.sessionID), ["ses_workspace"])
+})
+
+test("a failed event stream is resubscribed", async t => {
+  const h = await fixture(t, { failures: 2 })
+  h.session("ses_late")
+  await h.registered("ses_late")
+  assert.ok(h.subscriptions() >= 3)
+})
+
+test("a session that runs again is not the oldest to close", async t => {
+  const h = await fixture(t, { limit: 2 })
+  for (const sessionID of ["ses_a", "ses_b"]) {
+    h.session(sessionID)
+    await h.registered(sessionID)
+    await delay(5)
+  }
+  h.emit({ type: "session.execution.started", data: { sessionID: "ses_a" } })
+  h.session("ses_c")
+  const targets = await until(() => h.live().then(targets =>
+    targets.length === 2 && targets.every(target => target.sessionID !== "ses_b") && targets))
+  assert.deepEqual(targets.map(target => target.sessionID).sort(), ["ses_a", "ses_c"])
 })
 
 test("deleting a session closes its receiver", async t => {
