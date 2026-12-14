@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0 — Floating review dialog in OpenCode Desktop
+
+- `/annotate`, `/annotate-file`, `/annotate-pick` and `/annotate-selection` open the
+  desktop review in a floating dialog instead of a side-panel tab. `q` sends the
+  unsent notes and closes it (or just closes it when nothing is pending); Esc closes
+  it and keeps unsent notes. The dock button moves the review into a side-panel tab.
+
 ## 0.29.2 — Seven TUI toolbar buttons
 
 - The TUI toolbar shows all seven presets like the desktop panel: ❓ what?, ✗ delete
