@@ -1,5 +1,21 @@
 # Releasing
 
+## 0.31.1 — Larger review dialog — 2026-12-14
+
+Mingjian asked for a bigger floating review. The dialog now fills the window
+less a 24px margin, overriding OpenCode's 880 by 680px cap for `x-large`
+dialogs only when it holds a review.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #46](https://github.com/nxxxsooo/open-annotate/pull/46) (change and version bump) merged as `e8e7bdc1304f167271863ccf334abf2cb43b5ed1`, tagged `v0.31.1`. Browser protocol unchanged. |
+| Checks | `npm run check` (203 Node tests), GUI unit tests (23) and `npm run test:gui` (18 steps; the dialog screenshot fills the window). PR CI passed after rerunning the `browser` job, which timed out once on `#undo:enabled` in an unrelated scenario; [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49270539070) passed all jobs. |
+| Publish | [Trusted publish run 49271931785](https://github.com/nxxxsooo/open-annotate/actions/runs/49271931785) succeeded with signed provenance at [transparency log index 4395796573](https://search.sigstore.dev/?logIndex=4395796573). [GitHub Release v0.31.1](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.31.1). |
+| Registry | npm `latest` is `0.31.1` with the tagged `gitHead`. |
+| Maintainer install | `opencode plugin update` then `opencode reload`; the plugin list and the bundled darwin-arm64 reviewer report `0.31.1`. |
+
+The dialog was not exercised in the maintainer's OpenCode Desktop.
+
 ## 0.31.0 — Desktop sessions in the browser companion — 2026-12-14
 
 Mingjian waived his own dev try and asked to ship. OpenCode Desktop sessions
