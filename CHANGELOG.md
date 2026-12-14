@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.3 — AGY conversation titles in the browser companion
+
+- AGY sessions in the Chrome companion's list show the conversation title instead
+  of the folder name. The receiver reads the title on every probe, so a title
+  written after the session registered appears without a restart. Already-running
+  AGY sessions pick this up when they restart.
+
 ## 0.31.2 — Medium review dialog
 
 - The desktop review dialog grows to at most 1200 by 820px (48px from the window
