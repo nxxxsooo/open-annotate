@@ -39,10 +39,10 @@
   flex-direction: column;
   gap: 8px;
 }
-/* The host caps x-large dialogs at 880 by 680px; a review gets up to 1200 by 820px. */
+/* Scales with the window like Another's /ref dialog: 70% wide and 75% tall, never below the host's 880 by 680px. */
 [data-slot="dialog-container"]:has(.oa-dialog) {
-  --dialog-height: min(calc(100vh - 96px), 820px) !important;
-  width: min(calc(100vw - 96px), 1200px) !important;
+  --dialog-height: min(calc(100vh - 64px), max(680px, 75vh)) !important;
+  width: min(calc(100vw - 64px), max(880px, 70vw)) !important;
 }
 
 .oa-dialog {
