@@ -25,7 +25,8 @@ export async function listTargets(root = registryRoot()) {
   }
   return results
 }
-// A session can hold several receivers (TUI and server plugin); discovery keeps the newest.
+// A session can hold several receivers (TUI and server plugin); discovery keeps the one that can
+// create sessions (the TUI's), else the newest.
 export function dedupeTargets(targets) {
   const sessions = new Map(), result = []
   for (const target of targets) {
@@ -33,7 +34,8 @@ export function dedupeTargets(targets) {
     const key = `${target.provider || "opencode"}:${target.sessionID}`
     const index = sessions.get(key)
     if (index === undefined) { sessions.set(key, result.length); result.push(target); continue }
-    if ((target.registered ?? 0) > (result[index].registered ?? 0)) result[index] = target
+    const kept = result[index]
+    if (!!target.canCreate !== !!kept.canCreate ? target.canCreate : (target.registered ?? 0) > (kept.registered ?? 0)) result[index] = target
   }
   return result
 }

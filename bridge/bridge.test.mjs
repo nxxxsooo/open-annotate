@@ -179,6 +179,9 @@ test("live discovery keeps one target per session and every workspace", () => {
   ]
   assert.deepEqual(dedupeTargets(targets).map(target => target.id), ["newer", "workspace", "agy", "other"])
   assert.deepEqual(dedupeTargets([targets[0], targets[1]]).map(target => target.id), ["older", "workspace"])
+  const tui = { id: "tui", provider: "opencode", sessionID: "ses_shared", registered: 1, canCreate: true }
+  assert.deepEqual(dedupeTargets([tui, targets[2]]).map(target => target.id), ["tui"], "the receiver that can create sessions wins")
+  assert.deepEqual(dedupeTargets([targets[2], tui]).map(target => target.id), ["tui"])
 })
 test("automatic host setup resolves Node instead of the OpenCode executable", async t => {
   const root = await fixture(t), bin = path.join(root, "bin")
