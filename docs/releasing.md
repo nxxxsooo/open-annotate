@@ -1,5 +1,23 @@
 # Releasing
 
+## 0.30.0 — Floating review dialog in OpenCode Desktop — 2026-12-14
+
+Mingjian asked to try floating-window annotation with `q` to send, then chose
+to release without a dev try. Desktop commands open the review in an `x-large`
+dialog; `q` sends the unsent notes and closes it, Esc keeps them, and the dock
+button moves the review into a side-panel tab.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #44](https://github.com/nxxxsooo/open-annotate/pull/44) (change and version bump) merged as `9b383dd559edb2b983265217de5bdb273cd8d07a`, tagged `v0.30.0`. Browser protocol remains 13. |
+| Checks | `npm run check` (194 Node tests, 101-file pack dry-run), GUI unit tests (23) and `npm run test:gui` (18 steps, with a new dialog step: `q` without notes only closes; with a note it sends to the review's session and closes). [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49253406470) passed after rerunning the macOS arm64 job, cancelled with no runner assigned; [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49258227919) passed all jobs. |
+| Publish | [Trusted publish run 49259721794](https://github.com/nxxxsooo/open-annotate/actions/runs/49259721794) succeeded with signed provenance at [transparency log index 4394534157](https://search.sigstore.dev/?logIndex=4394534157). [GitHub Release v0.30.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.30.0). |
+| Registry | npm `latest` is `0.30.0` with the tagged `gitHead`. |
+| Maintainer install | `opencode plugin update` then `opencode reload`; the plugin list and the bundled darwin-arm64 reviewer report `0.30.0`. |
+
+The dialog was not exercised in the maintainer's OpenCode Desktop; no live
+model turn was run.
+
 ## 0.29.2 — Seven TUI toolbar buttons — 2026-12-10
 
 Mingjian asked the TUI toolbar to keep every preset now that the buttons are
