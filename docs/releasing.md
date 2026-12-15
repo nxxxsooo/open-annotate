@@ -1,5 +1,20 @@
 # Releasing
 
+## 0.31.4 — Review dialog scales with the window — 2026-12-14
+
+Mingjian found the fixed 1200 by 820px cap of 0.31.2 still too large and asked
+for proportional sizing like Another's `/ref` dialog. The review dialog takes 70%
+of the window width and 75% of its height, never below 880 by 680px, 32px from
+the edges. Prepared as 0.31.3 and renumbered after the AGY title fix took 0.31.3.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #49](https://github.com/nxxxsooo/open-annotate/pull/49) merged as `f0628bb4a874c72a2788fc20f265c690f32825bb`, tagged `v0.31.4`. Browser protocol unchanged. |
+| Checks | `npm run check` (204 Node tests), GUI unit tests and `npm run test:gui` (18 steps; dialog screenshot 1050 by 712px in a 1500 by 950 window). PR CI passed; [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49314149222) passed on attempt 2 after its macOS and browser jobs were cancelled with no runner assigned. |
+| Publish | [Trusted publish run 49320413817](https://github.com/nxxxsooo/open-annotate/actions/runs/49320413817) succeeded on attempt 5; the Safari job was cancelled four times after 15 minutes with no macOS runner assigned. Signed provenance at [transparency log index 4402658375](https://search.sigstore.dev/?logIndex=4402658375). [GitHub Release v0.31.4](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.31.4). |
+| Registry | npm `latest` is `0.31.4` with the tagged `gitHead`. |
+| Maintainer install | `opencode plugin update` then `opencode reload`; the plugin list and the bundled darwin-arm64 reviewer report `0.31.4`. |
+
 ## 0.31.3 — AGY conversation titles in the browser companion — 2026-12-14
 
 Mingjian asked to ship the fix. AGY browser targets showed the folder name
