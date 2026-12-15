@@ -9379,13 +9379,28 @@ var colors = given ? createOpenCodeDiagramPalette({
   background,
   accent: { soft: hexColor(given.accent), clear: hexColor(given.accentText) }
 }) : {};
-var layoutMaxWidth = Math.max(1, Math.min(LAYOUT_MAX_WIDTH, Math.trunc(input.width)));
-var results = input.diagrams.map((source) => {
-  try {
+var width = Math.max(1, Math.trunc(input.width));
+var widest = (rows) => Math.max(0, ...rows.map((row) => diagramTextWidth(row.map((run) => run.text).join(""))));
+function fitted(source) {
+  const folds = ["flowchart", "gantt", "state"].includes(detectMermaidDiagram(source) ?? "");
+  let layoutMaxWidth = Math.min(LAYOUT_MAX_WIDTH, width);
+  for (;; ) {
     const prepared = prepare(source, colors, layoutMaxWidth);
     if (!prepared)
+      return;
+    const drawn = { prepared, ...lines(prepared.text, background) };
+    const over = widest(drawn.rows) - width;
+    if (over <= 0 || !folds || layoutMaxWidth <= 1)
+      return drawn;
+    layoutMaxWidth = Math.max(1, layoutMaxWidth - over);
+  }
+}
+var results = input.diagrams.map((source) => {
+  try {
+    const drawn = fitted(source);
+    if (!drawn)
       return { error: "unsupported diagram" };
-    const { rows, shifted } = lines(prepared.text, background);
+    const { prepared, rows, shifted } = drawn;
     const regions = prepared.regions.map(({ footprint, ...region }) => ({
       ...region,
       cells: footprint.cells(prepared.top + shifted, rows.length)

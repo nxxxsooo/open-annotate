@@ -582,12 +582,29 @@ const colors: Colors = given
       accent: { soft: hexColor(given.accent), clear: hexColor(given.accentText) },
     })
   : {}
-const layoutMaxWidth = Math.max(1, Math.min(LAYOUT_MAX_WIDTH, Math.trunc(input.width)))
+const width = Math.max(1, Math.trunc(input.width))
+const widest = (rows: Run[][]) => Math.max(0, ...rows.map((row) => diagramTextWidth(row.map((run) => run.text).join(""))))
+
+// The fold threshold is not a bound and its result is not monotonic (a narrower threshold can
+// pick a narrower layout), so an overflowing drawing retries with the threshold cut by its overflow.
+function fitted(source: string) {
+  const folds = ["flowchart", "gantt", "state"].includes(detectMermaidDiagram(source) ?? "")
+  let layoutMaxWidth = Math.min(LAYOUT_MAX_WIDTH, width)
+  for (;;) {
+    const prepared = prepare(source, colors, layoutMaxWidth)
+    if (!prepared) return undefined
+    const drawn = { prepared, ...lines(prepared.text, background) }
+    const over = widest(drawn.rows) - width
+    if (over <= 0 || !folds || layoutMaxWidth <= 1) return drawn
+    layoutMaxWidth = Math.max(1, layoutMaxWidth - over)
+  }
+}
+
 const results = input.diagrams.map((source) => {
   try {
-    const prepared = prepare(source, colors, layoutMaxWidth)
-    if (!prepared) return { error: "unsupported diagram" }
-    const { rows, shifted } = lines(prepared.text, background)
+    const drawn = fitted(source)
+    if (!drawn) return { error: "unsupported diagram" }
+    const { prepared, rows, shifted } = drawn
     const regions: Region[] = prepared.regions.map(({ footprint, ...region }) => ({
       ...region,
       cells: footprint.cells(prepared.top + shifted, rows.length),
