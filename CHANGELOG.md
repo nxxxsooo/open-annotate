@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.5 — Mermaid flowcharts fit narrower panes
+
+- A flowchart, state or Gantt diagram whose drawing came out wider than the pane is
+  redrawn with a narrower layout until it fits, instead of falling back to the target
+  outline. The renderer's fold width does not bound its output, so a 15-line flowchart
+  that drew 97 columns in a 91-column pane now draws 86.
+
 ## 0.31.4 — Review dialog scales with the window
 
 - The desktop review dialog takes 70% of the window width and 75% of its height,

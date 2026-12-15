@@ -403,3 +403,29 @@ test("drawn lines are unchanged by region reporting", () => {
   assert.deepEqual(render(sources).map((result) => digest(result.lines)), expected.plain)
   assert.deepEqual(render(sources, { colors }).map((result) => digest(result.lines)), expected.colored)
 })
+
+test("a flowchart wider than the width retries narrower layouts until it fits", () => {
+  const source = [
+    "flowchart TD",
+    "  A[Staff opens catalog / FleetPal] --> G[Gateway auth.fitvehicle.com]",
+    "  G --> I[Login service id.fitvehicle.com]",
+    "  I --> F[Feishu sign-in, tenant check]",
+    "  F --> D{Directory lookup: active?}",
+    "  D -- Left / frozen / deleted --> X[Refused]",
+    "  D -- Can't confirm --> Y{Confirmed before and within 30 days?}",
+    "  Y -- No --> X",
+    "  Y -- Yes --> R",
+    "  D -- Active --> R{On the roster's deny list?}",
+    "  R -- Yes --> X",
+    "  R -- No --> OK[Signed in, re-checked hourly]",
+    "  W[Workspace first sign-in] --> D2{Directory: active?}",
+    "  D2 -- Yes --> C[Auto-create record + binding, no AI key] --> P[Roster push]",
+    "  P --> R",
+  ].join("\n")
+  for (const width of [70, 91]) {
+    const [result] = render([source], { width })
+    assert.equal(result.error, undefined, result.error)
+    assertWellFormed(result)
+    assert.ok(Math.max(...grid(result).map((row) => row.length)) <= width, `width ${width}`)
+  }
+})

@@ -632,8 +632,8 @@ mod tests {
                 .to_owned(),
         );
         let mut layout = DocLayout::build(&doc, 160);
-        // Panes wide enough draw it as OpenCode does; narrower ones list its targets.
-        for (width, drawn) in [(160, true), (60, false)] {
+        // Panes wide enough draw it as OpenCode does, folded where narrower; too narrow lists its targets.
+        for (width, drawn) in [(160, true), (60, true), (40, false)] {
             layout.reflow(width);
             let block = layout.blocks.first().expect("diagram");
             let text: Vec<String> = block.rows.iter().map(|row| row.line.to_string()).collect();
