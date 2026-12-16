@@ -357,6 +357,30 @@ fn doc_width_caps_the_text_and_spare_columns_sit_before_the_rail() {
 }
 
 #[test]
+fn the_rail_narrows_only_when_that_lets_a_diagram_draw() {
+    // Four participants draw 82 columns wide; a sequence diagram does not fold.
+    let participants = "  participant P0 as Service number 0\n  participant P1 as Service number 1\n  \
+        participant P2 as Service number 2\n  participant P3 as Service number 3\n";
+    let calls = "  P0->>P1: call\n  P1->>P2: call\n  P2->>P3: call\n";
+    let open = |markdown: String| {
+        let source = DocumentSource::new(markdown, "reply.md", true, Provenance::Stdin);
+        App::open(source, 120, Box::new(Discard)).expect("review")
+    };
+    let mut app = open(format!("```mermaid\nsequenceDiagram\n{participants}{calls}```\n"));
+    // At 120 columns the rail takes 36 and leaves 81; at its minimum of 28 the text gets 89.
+    let screen = draw_sized(&mut app, 120, 40).join("\n");
+    assert_eq!(app.geometry.doc.width, 89);
+    assert!(screen.contains("Service number 3") && !screen.contains("Mermaid 1 ·"), "{screen}");
+    // Too wide either way: the rail keeps its width.
+    draw_sized(&mut app, 100, 40);
+    assert_eq!(app.geometry.doc.width, 100 - 3 - 30);
+    // No diagram: the rail keeps its width.
+    let mut plain = open("Plain reply.\n".to_owned());
+    draw_sized(&mut plain, 120, 40);
+    assert_eq!(plain.geometry.doc.width, 81);
+}
+
+#[test]
 fn popups_stay_inside_the_centered_app() {
     let mut app = app(Box::new(Discard));
     app.ui.horizontal_margin = 4;
