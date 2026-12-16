@@ -1,5 +1,20 @@
 # Releasing
 
+## 0.31.5 — Mermaid flowcharts fit narrower panes — 2026-12-15
+
+Mingjian saw a 15-line flowchart fall back to the target outline in a review pane
+about 91 columns wide and asked to ship the fix. The vendored renderer's fold width
+does not bound its output, so the renderer now retries narrower fold widths until a
+flowchart, state or Gantt drawing fits. Browser protocol unchanged.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #50](https://github.com/nxxxsooo/open-annotate/pull/50) (change and version bump) merged as `cee9b26f3fc99533bfcebaafad36ef1b539d03b2`, tagged `v0.31.5`. |
+| Checks | `npm run check` (205 Node tests, 102-file pack dry-run) and `npm run check:tui` passed locally; a new renderer regression checks that diagram at widths 70 and 91. [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49547287127) passed all jobs; [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49548718928) passed on attempt 2. |
+| Publish | [Trusted publish run 49553180748](https://github.com/nxxxsooo/open-annotate/actions/runs/49553180748) succeeded on attempt 1 with signed provenance at [transparency log index 4418515957](https://search.sigstore.dev/?logIndex=4418515957). [GitHub Release v0.31.5](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.31.5), created by hand after the publish. |
+| Registry | npm `latest` is `0.31.5` with the tagged `gitHead`. |
+| Maintainer install | `opencode plugin update` then `opencode reload`; the plugin list and the bundled darwin-arm64 reviewer report `0.31.5`, and the installed `scripts/mermaid-render.mjs` carries the retry. |
+
 ## 0.31.4 — Review dialog scales with the window — 2026-12-14
 
 Mingjian found the fixed 1200 by 820px cap of 0.31.2 still too large and asked
