@@ -1,5 +1,20 @@
 # Releasing
 
+## 0.31.6 — Comment rail yields to diagrams — 2026-12-16
+
+Mingjian asked whether the TUI comment rail could narrow when it costs a diagram
+its drawing, and chose to narrow it only when that helps. The rail drops to its
+28-column minimum when the freed columns let more Mermaid diagrams draw; otherwise
+it keeps its width. Browser protocol unchanged.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #51](https://github.com/nxxxsooo/open-annotate/pull/51) (change and version bump) merged as `e62c79c2270a0c406ae2fa3beb017c3229240a5f`, tagged `v0.31.6`. |
+| Checks | `npm run check` (205 Node tests, 102-file pack dry-run) and `npm run check:tui` (318 Rust tests; a new test covers a four-participant sequence diagram at 120 and 100 columns and a reply without diagrams) passed locally. [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49726008476) and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/49726833781) passed all jobs on the first attempt. |
+| Publish | [Trusted publish run 49728718989](https://github.com/nxxxsooo/open-annotate/actions/runs/49728718989) succeeded on attempt 1 with signed provenance at [transparency log index 4431767425](https://search.sigstore.dev/?logIndex=4431767425). [GitHub Release v0.31.6](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.31.6), created by hand. The tarball took a few minutes to become `latest`. |
+| Registry | npm `latest` is `0.31.6` with the tagged `gitHead`. |
+| Maintainer install | `opencode plugin update` once the registry served it, then `opencode reload`; the plugin list and the bundled darwin-arm64 reviewer report `0.31.6`. |
+
 ## 0.31.5 — Mermaid flowcharts fit narrower panes — 2026-12-15
 
 Mingjian saw a 15-line flowchart fall back to the target outline in a review pane
