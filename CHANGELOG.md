@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.6 — Comment rail yields to diagrams
+
+- The TUI comment rail narrows to its 28-column minimum when the columns it frees let
+  a Mermaid diagram draw instead of listing its targets; otherwise it keeps its width.
+
 ## 0.31.5 — Mermaid flowcharts fit narrower panes
 
 - A flowchart, state or Gantt diagram whose drawing came out wider than the pane is

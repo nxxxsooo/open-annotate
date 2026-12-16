@@ -389,6 +389,17 @@ impl DocLayout {
         layout
     }
 
+    /// How many shown diagrams draw within `width` (the rest list their targets).
+    pub(crate) fn drawable_at(&self, width: usize) -> usize {
+        let sources: Vec<&str> = self
+            .blocks
+            .iter()
+            .filter_map(|b| b.picture.as_ref())
+            .map(|p| p.diagram.source.as_str())
+            .collect();
+        if sources.is_empty() { 0 } else { crate::mermaid::drawable(&sources, width) }
+    }
+
     /// Re-wrap for a new width without re-rendering markdown.
     pub(crate) fn reflow(&mut self, width: usize) {
         let width = width.max(1);

@@ -907,6 +907,22 @@ static DRAWINGS: LazyLock<std::sync::Mutex<DrawingCache>> = LazyLock::new(Defaul
 /// whose drawing is still wider than `width`; every result is `None` without Node.
 pub(crate) fn drawings(sources: &[&str], width: usize) -> Vec<Option<Drawing>> {
     let width = width.max(1);
+    let cache = cached(sources, width);
+    sources.iter().map(|source| cache.get(&((*source).to_owned(), width)).cloned().flatten()).collect()
+}
+
+/// How many of `sources` draw within `width`, without copying the drawings.
+pub(crate) fn drawable(sources: &[&str], width: usize) -> usize {
+    let width = width.max(1);
+    let cache = cached(sources, width);
+    sources
+        .iter()
+        .filter(|source| cache.get(&((**source).to_owned(), width)).is_some_and(Option::is_some))
+        .count()
+}
+
+/// The drawing cache with every source rendered at `width`.
+fn cached(sources: &[&str], width: usize) -> std::sync::MutexGuard<'static, DrawingCache> {
     let mut cache = DRAWINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let missing: Vec<&str> = sources
         .iter()
@@ -921,7 +937,7 @@ pub(crate) fn drawings(sources: &[&str], width: usize) -> Vec<Option<Drawing>> {
             cache.insert(((*source).to_owned(), width), drawing);
         }
     }
-    sources.iter().map(|source| cache.get(&((*source).to_owned(), width)).cloned().flatten()).collect()
+    cache
 }
 
 fn render(sources: &[&str], width: usize) -> Result<Vec<Option<Drawing>>> {

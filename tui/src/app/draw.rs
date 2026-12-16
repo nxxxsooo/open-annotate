@@ -63,14 +63,28 @@ impl App {
 
         let show_tree = self.tree_shown(area.width) || (self.tree.is_some() && self.focus == Focus::Tree);
         let tree_width = if show_tree { TREE_WIDTH } else { 0 };
-        let rail_width = if area.width.saturating_sub(tree_width) >= RAIL_MIN_TOTAL_WIDTH {
+        let mut rail_width = if area.width.saturating_sub(tree_width) >= RAIL_MIN_TOTAL_WIDTH {
             (area.width * 3 / 10).clamp(RAIL_MIN_WIDTH, RAIL_WIDTH)
         } else {
             0
         };
         // `[ui] doc_width` caps the text; the columns it leaves sit between it and the rail.
-        let room = body.width.saturating_sub(tree_width + GUTTER + u16::from(rail_width > 0) + rail_width);
-        let doc_width = if self.ui.doc_width == 0 { room } else { room.min(self.ui.doc_width) };
+        let text_width = |rail: u16| {
+            let room = body.width.saturating_sub(tree_width + GUTTER + u16::from(rail > 0) + rail);
+            if self.ui.doc_width == 0 { room } else { room.min(self.ui.doc_width) }
+        };
+        let mut doc_width = text_width(rail_width);
+        // The rail narrows to its minimum when that lets more diagrams draw.
+        if rail_width > RAIL_MIN_WIDTH {
+            let wide = text_width(RAIL_MIN_WIDTH);
+            let layout = &self.open.layout;
+            if wide > doc_width
+                && layout.drawable_at(usize::from(wide)) > layout.drawable_at(usize::from(doc_width.max(20)))
+            {
+                rail_width = RAIL_MIN_WIDTH;
+                doc_width = wide;
+            }
+        }
         let [tree, gutter, doc, _gap, rail] = Layout::horizontal([
             Constraint::Length(tree_width),
             Constraint::Length(GUTTER),
