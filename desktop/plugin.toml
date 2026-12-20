@@ -1,0 +1,6 @@
+id = "opencode-annotate"
+name = "Open Annotate"
+version = "0.32.0"
+contract = "1.22"
+description = "Review replies and documents in a side reviewer and send the notes to the session"
+capabilities = ["server-rpc"]

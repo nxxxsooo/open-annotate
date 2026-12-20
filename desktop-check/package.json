@@ -1,0 +1,11 @@
+{
+  "name": "open-annotate-desktop-check",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.6",
+    "typescript": "5.9.3"
+  }
+}

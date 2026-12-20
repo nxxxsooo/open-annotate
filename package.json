@@ -7,7 +7,7 @@
   "exports": {
     ".": "./server.ts",
     "./tui": "./tui.ts",
-    "./gui-experimental": "./gui/dist/gui-experimental.cjs"
+    "./gui-experimental": "./desktop/plugin.toml"
   },
   "bin": {
     "annotate-tui": "./tui/run.mjs",
@@ -27,8 +27,8 @@
     "prepack": "node scripts/verify-tui.mjs",
     "prepublishOnly": "node scripts/verify-tui.mjs --all && npm run check",
     "build:mermaid": "bun scripts/build-mermaid.ts",
-    "build:gui": "npm run build --prefix gui",
-    "test:gui": "npm run build:gui && node tests/gui.mjs"
+    "build:desktop": "node scripts/build-desktop.mjs",
+    "test:desktop": "node tests/desktop.mjs"
   },
   "files": [
     "tui.ts",
@@ -44,7 +44,7 @@
     "replies.mjs",
     "review-rpc.mjs",
     "review-server.mjs",
-    "gui/dist/gui-experimental.cjs",
+    "desktop/",
     "review.mjs",
     "auto-review.mjs",
     "configuration.mjs",

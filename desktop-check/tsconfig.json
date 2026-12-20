@@ -1,0 +1,12 @@
+{
+  "extends": "@opencode/plugin/gui-experimental/tsconfig.json",
+  "include": [
+    "../desktop/**/*.js"
+  ],
+  "exclude": [
+    "../desktop/**/*.test.js"
+  ],
+  "compilerOptions": {
+    "noImplicitAny": false
+  }
+}
