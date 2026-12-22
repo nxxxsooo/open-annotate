@@ -1,5 +1,22 @@
 # Releasing
 
+## 0.32.0 — Open Annotate in Oh My Pi — 2026-12-22
+
+Mingjian found omp's bundled `/annotate` hard to use and asked Open Annotate to
+replace it at install time. omp has no setting that disables a bundled command, but
+it drops one when a user command takes the name, so `npm run install:omp` writes
+`~/.omp/agent/commands/annotate/index.ts`. omp reads custom commands only at
+startup: `/reload` and `/new` keep the old one. He tried it in his own omp session
+after a restart, confirmed it worked, and asked to ship. Browser protocol unchanged.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #52](https://github.com/nxxxsooo/open-annotate/pull/52) (change and version bump) merged as `ec2f78fa89c640c07687370e45e147ee60efdc1f`, tagged `v0.32.0`. |
+| Checks | `npm run check` (212 Node tests, 106-file pack dry-run) and `npm run check:tui` (449 Rust tests) passed locally. `npm run test:smoke` fails at the browser blank-session model-variant assertion, identically on `v0.31.6` with OpenCode 2.6.6. [PR CI](https://github.com/nxxxsooo/open-annotate/actions/runs/51002227359) passed on attempt 3 and [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/51008907094) on attempt 1; the failed attempts were macOS arm64 jobs no hosted runner acquired. |
+| Publish | [Trusted publish run 51011114307](https://github.com/nxxxsooo/open-annotate/actions/runs/51011114307) published on attempt 3 (the first two lost macOS arm64 runners before publish) with signed provenance at [transparency log index 4543101988](https://search.sigstore.dev/?logIndex=4543101988). [GitHub Release v0.32.0](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.32.0), created by hand. |
+| Registry | npm `latest` is `0.32.0` with the tagged `gitHead`. |
+| Maintainer install | `opencode plugin update`, then `opencode reload`; the plugin list and the bundled darwin-arm64 reviewer report `0.32.0`. omp's `/annotate` runs from the main checkout. |
+
 ## 0.31.6 — Comment rail yields to diagrams — 2026-12-16
 
 Mingjian asked whether the TUI comment rail could narrow when it costs a diagram
