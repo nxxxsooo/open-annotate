@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.32.0 — Open Annotate in Oh My Pi
+
+- `npm run install:omp` installs `/annotate` for Oh My Pi (omp), replacing omp's bundled
+  command without changing settings; `npm run install:omp -- --undo` brings it back.
+  Restart omp after either.
+- `/annotate` reviews the latest reply and `/annotate <file>` a local document in the
+  omp terminal; `q` or `Ctrl+S` sends the notes to the same session, and `Ctrl+C` asks first.
+
 ## 0.31.6 — Comment rail yields to diagrams
 
 - The TUI comment rail narrows to its 28-column minimum when the columns it frees let
