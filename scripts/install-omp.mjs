@@ -50,9 +50,9 @@ export async function uninstallOmp({ directory = agentDirectory() } = {}) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === "--undo") {
     const file = await uninstallOmp()
-    console.log(file ? `Removed ${file}. omp's bundled /annotate returns in new sessions or after /reload.` : "Nothing to remove.")
+    console.log(file ? `Removed ${file}. Restart omp to get its bundled /annotate back.` : "Nothing to remove.")
   } else {
     const file = await installOmp()
-    console.log(`Installed ${file}. Start a new omp session or run /reload.`)
+    console.log(`Installed ${file}. Restart omp (omp -c resumes the last session); /reload and /new keep the old command.`)
   }
 }

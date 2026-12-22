@@ -88,9 +88,9 @@ If Chinese or other CJK text has gaps between characters, set **Settings → App
 
 ### Oh My Pi (omp)
 
-Install the package (`npm install -g @nxxxsooo/open-annotate`, or a checkout after `npm run build:tui`), then run `npm run install:omp` in it. Start a new omp session or run `/reload`.
+Install the package (`npm install -g @nxxxsooo/open-annotate`, or a checkout after `npm run build:tui`), then run `npm run install:omp` in it. Restart omp (`omp -c` resumes the last session): omp reads custom commands only at startup, so `/reload` and `/new` keep the old command.
 
-The installer writes `~/.omp/agent/commands/annotate/index.ts` (under `PI_CODING_AGENT_DIR` when set). omp drops its bundled `/annotate` when a user command takes the name, so no setting changes. `npm run install:omp -- --undo` removes the file and brings the bundled command back. Run `/annotate` for the latest completed reply or `/annotate <file>` for a local document; relative paths resolve from the session's working directory. The reviewer opens in place of the omp screen. Press `q` or `Ctrl+S` to send the notes to the same session; on `Ctrl+C`, omp asks before sending. Webpage review is not available in omp.
+The installer writes `~/.omp/agent/commands/annotate/index.ts` (under `PI_CODING_AGENT_DIR` when set). omp drops its bundled `/annotate` when a user command takes the name, so no setting changes. `npm run install:omp -- --undo` removes the file and brings the bundled command back after a restart. Run `/annotate` for the latest completed reply or `/annotate <file>` for a local document; relative paths resolve from the session's working directory. The reviewer opens in place of the omp screen. Press `q` or `Ctrl+S` to send the notes to the same session; on `Ctrl+C`, omp asks before sending. Webpage review is not available in omp.
 
 ### Local browser-enabled installation
 
