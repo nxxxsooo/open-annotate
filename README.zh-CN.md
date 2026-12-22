@@ -87,6 +87,14 @@ paseo plugin install /absolute/path/to/open-annotate/paseo
 
 如果中文或其他中日韩文字在终端里出现字间空隙，请在 **Settings → Appearance → Fonts → Code font** 中选择带双宽中日韩字形的等宽字体，例如 `Maple Mono NF CN` 或 Sarasa Mono（更纱黑体）。此设置也会更改代码、差异视图和所有终端的字体。
 
+<a id="oh-my-pi-omp"></a>
+
+### Oh My Pi (omp)
+
+安装本包（`npm install -g @nxxxsooo/open-annotate`，或源码检出后先运行 `npm run build:tui`），然后在包目录运行 `npm run install:omp`。之后新开 omp 会话或运行 `/reload`。
+
+安装脚本会写入 `~/.omp/agent/commands/annotate/index.ts`（设置了 `PI_CODING_AGENT_DIR` 时写到该目录下）。用户命令占用同名后，omp 会去掉自带的 `/annotate`，无需改设置。`npm run install:omp -- --undo` 删除该文件，自带命令随即恢复。`/annotate` 审阅最近一条完成的回复，`/annotate <文件>` 审阅本地文档，相对路径按会话工作目录解析。审阅界面直接占用 omp 所在终端。按 `q` 或 `Ctrl+S` 把批注发回同一会话；按 `Ctrl+C` 时 omp 会先询问是否发送。omp 中不支持网页审阅。
+
 <a id="local-browser-enabled-installation"></a>
 
 ### 本地浏览器安装（可选）

@@ -1,12 +1,13 @@
 import { spawn, execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
 import { createWebReview } from "./web-review.mjs"
 import { annotationCount, feedbackInput, feedbackSubject, whatSkills } from "./delivery.mjs"
 import { documentLanguage, readDocument, withinDirectory } from "./document.mjs"
+import { archivedNotes } from "./drafts.mjs"
 import { compact, finishedAssistant, latestReply, preview, recentTexts, selectReply, uncompressed } from "./replies.mjs"
 import { wantsBrowser } from "./targets.mjs"
 import { prepareTheme } from "./theme.mjs"
@@ -23,16 +24,6 @@ async function sessionDirectory(client, sessionID, signal) {
   const directory = session.location?.directory
   if (!directory) throw new Error("Can't determine the current session's working directory.")
   return directory
-}
-
-async function archivedNotes(data) {
-  let count = 0
-  for (const name of await readdir(data, { recursive: true })) {
-    if (path.basename(name) !== "annotations.json") continue
-    const record = JSON.parse(await readFile(path.join(data, name), "utf8"))
-    count += record.archived?.length ?? 0
-  }
-  return count
 }
 
 async function interactive({ binary, file, cwd, env, signal }) {
