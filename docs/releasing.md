@@ -1,5 +1,20 @@
 # Releasing
 
+## 0.32.1 — Skip silent notice replies — 2026-12-24
+
+Mingjian's Channel relays notices into the session he typed in last and tells the agent
+there to answer with only `<!-- -->`, so `/annotate` opened that blank reply. Replies that
+hold only HTML comments now count as empty. He asked to publish without trying a dev
+build. Browser protocol unchanged.
+
+| Surface | Verified state |
+|---|---|
+| Source | [PR #53](https://github.com/nxxxsooo/open-annotate/pull/53) (change and version bump) merged as `936c596adacc39e10e1909dc512c3a787e59c17e`, tagged `v0.32.1`. |
+| Checks | `npm run check` (213 Node tests, 106-file pack dry-run), GUI unit tests (23) and `npm run check:tui` passed locally; reply selection skipped the blank reply in the five real sessions that held one. PR CI passed; [main CI](https://github.com/nxxxsooo/open-annotate/actions/runs/51519747240) passed on attempt 2 after three macOS arm64 jobs got no hosted runner. |
+| Publish | [Trusted publish run 51523131833](https://github.com/nxxxsooo/open-annotate/actions/runs/51523131833) succeeded on attempt 1 with signed provenance at [transparency log index 4574722680](https://search.sigstore.dev/?logIndex=4574722680). [GitHub Release v0.32.1](https://github.com/nxxxsooo/open-annotate/releases/tag/v0.32.1), created by hand. |
+| Registry | npm `latest` is `0.32.1` with the tagged `gitHead`. |
+| Maintainer install | `opencode plugin update`, then `opencode reload`; the plugin list and the bundled darwin-arm64 reviewer report `0.32.1`. `/annotate` was not opened in a live session. |
+
 ## 0.32.0 — Open Annotate in Oh My Pi — 2026-12-22
 
 Mingjian found omp's bundled `/annotate` hard to use and asked Open Annotate to
