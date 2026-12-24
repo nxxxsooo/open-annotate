@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.1 — Skip silent notice replies
+
+- `/annotate`, the text picker and auto-review skip replies that hold only HTML comments,
+  such as the `<!-- -->` an agent returns to an injected notice, and use the reply before.
+
 ## 0.32.0 — Open Annotate in Oh My Pi
 
 - `npm run install:omp` installs `/annotate` for Oh My Pi (omp), replacing omp's bundled
