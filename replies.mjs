@@ -9,6 +9,9 @@ export function selectReply(messages) {
   return eligibleReplies(messages)[0]
 }
 
+// Agents answer injected notices with a bare HTML comment, which renders as nothing.
+const visible = text => text.replace(/<!--[\s\S]*?-->/g, "").trim() !== ""
+
 // Completed assistant text, newest first. Mid-turn progress updates (finish "tool-calls")
 // are text the user can read in the transcript, so pick and selection include them.
 export function textMessages(messages) {
@@ -19,7 +22,7 @@ export function textMessages(messages) {
   for (const message of newest) {
     if (!finishedAssistant(message) || message.finish === "content-filter") continue
     const text = message.content.filter(part => part.type === "text").map(part => part.text).join("\n\n")
-    if (text.trim()) {
+    if (visible(text)) {
       texts.push({ id: message.id, text, progress: message.finish === "tool-calls", created: message.time.created })
     }
   }

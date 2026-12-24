@@ -57,6 +57,17 @@ test("textMessages keeps readable progress updates newest first while eligibleRe
   assert.deepEqual(eligibleReplies(messages), [{ id: "msg_d", text: "Newest" }, { id: "msg_a", text: "Older" }])
 })
 
+test("replies holding only HTML comments are skipped and other comments stay in the text", async () => {
+  const silent = reply("msg_silent", "<!-- -->", { time: { created: 200, completed: 201 } })
+  const mixed = reply("msg_mixed", "<!-- note -->\nDone", { time: { created: 150, completed: 151 } })
+  assert.equal(selectReply([silent]), undefined)
+  assert.equal(selectReply([reply("msg_multi", "<!-- a\nb -->\n\n<!-- -->")]), undefined)
+  assert.deepEqual(textMessages([silent, mixed]).map(text => text.id), ["msg_mixed"])
+  assert.deepEqual(selectReply([silent, mixed]), { id: "msg_mixed", text: "<!-- note -->\nDone" })
+  const fixture = client([{ data: [silent], cursor: { next: "page_2" } }, { data: [reply("msg_final", "Done")] }])
+  assert.deepEqual(await latestReply(fixture, "ses_1", signal()), { id: "msg_final", text: "Done" })
+})
+
 test("latestReply pages the session history newest first with identity encoding", async () => {
   const fixture = client([
     { data: [reply("msg_progress", "Working", { finish: "tool-calls" })], cursor: { next: "page_2" } },
