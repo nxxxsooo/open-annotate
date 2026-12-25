@@ -2,7 +2,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**']
   pull_request:
+    paths-ignore: ['docs/**']
 permissions:
   contents: read
 jobs:
@@ -11,7 +13,8 @@ jobs:
   safari:
     uses: ./.github/workflows/safari.yml
   browser:
-    runs-on: macos-15
+    # Intel: hosted ARM macOS machines are often unavailable, and only the darwin-arm64 build needs one.
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
