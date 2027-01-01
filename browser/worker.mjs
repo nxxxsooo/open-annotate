@@ -1,4 +1,4 @@
-import { HOST, PROTOCOL, orderedNotes, pageTitle, safeUrl, validateAnchor, validateReview } from "./protocol.mjs"
+import { HOST, PROTOCOL, orderedNotes, pageTitle, safeUrl, sameSession, validateAnchor, validateReview } from "./protocol.mjs"
 import { openPanel, reconnectHint, resolveTargetTab, sameExtensionURL, sessionDelivery } from "./env.mjs"
 import { developmentInstall, newerDiskVersion, reloadIdleExtension } from "./update.mjs"
 
@@ -210,7 +210,6 @@ async function areaGesture(message, sender) {
   await syncMarkers(tab.id)
   return {}
 }
-const sameSession = (a, b) => a?.sessionID && b?.sessionID && a.sessionID === b.sessionID && (a.provider || "opencode") === (b.provider || "opencode")
 // Called within serial(): receiver IDs may change, but retries belong to a session.
 async function rememberTarget(target, storage = undefined) {
   storage ??= await chrome.storage.local.get(null)

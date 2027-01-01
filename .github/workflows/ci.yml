@@ -2,7 +2,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**']
   pull_request:
+    paths-ignore: ['docs/**']
 permissions:
   contents: read
 jobs:
@@ -10,6 +12,18 @@ jobs:
     uses: ./.github/workflows/native.yml
   safari:
     uses: ./.github/workflows/safari.yml
+  browser:
+    # Intel: hosted ARM macOS machines are often unavailable, and only the darwin-arm64 build needs one.
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm run test:browser
+      - run: npm run test:mermaid-browser
   check:
     needs: [native, safari]
     runs-on: ubuntu-22.04
@@ -29,3 +43,9 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: python3 scripts/verify-package.test.py
+      - run: npm ci --prefix gui --ignore-scripts
+      - run: npm run typecheck --prefix gui
+      - run: npm test --prefix gui
+      - run: npm ci --prefix paseo --ignore-scripts
+      - run: npm run typecheck --prefix paseo
+      - run: npm test --prefix paseo

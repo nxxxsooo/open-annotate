@@ -30,6 +30,8 @@ const USAGE: &str = "usage:
   annotate-tui --blocks <file.md>
   annotate-tui --annotate <file.md> <quote> <text> [comment|looks_good|delete] [--occurrence N]
   annotate-tui --annotate-block <file.md> <block> <text>
+  annotate-tui --targets <file.md>
+  annotate-tui --import <file.md> <notes.json>
   annotate-tui --snapshot <file.md> [cols rows scroll] [select-quote] [menu]
   annotate-tui config
   annotate-tui --version
@@ -76,6 +78,12 @@ fn open_app(path: &PathBuf, width: usize, interactive: bool) -> Result<App> {
     } else {
         App::open(open_file(path)?, width, delivery)
     }
+}
+
+/// The headless note commands address one document by byte offsets, never a folder.
+fn document(path: &Path) -> Result<PathBuf> {
+    anyhow::ensure!(!path.is_dir(), "{} is a folder; give a Markdown file", path.display());
+    Ok(path.to_path_buf())
 }
 
 fn parse_kind(s: Option<&str>) -> Kind {
@@ -141,6 +149,18 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             let block: usize = arg(2).and_then(|s| s.parse().ok()).context(USAGE)?;
             let body = arg(3).context(USAGE)?.to_owned();
             app.add_block_annotation(block, Kind::Comment, body)
+        }
+        Some("--targets") => {
+            let app = open_app(&document(&path(1)?)?, 100, false)?;
+            println!("{}", serde_json::to_string(&crate::mermaid::listing(app.diagram_targets()))?);
+            Ok(())
+        }
+        Some("--import") => {
+            let mut app = open_app(&document(&path(1)?)?, 100, false)?;
+            let notes = path(2)?;
+            let json =
+                std::fs::read_to_string(&notes).with_context(|| format!("reading {}", notes.display()))?;
+            app.import_notes(&json)
         }
         Some("--snapshot") => {
             let cols: u16 = arg(2).and_then(|s| s.parse().ok()).unwrap_or(140);
@@ -368,10 +388,7 @@ fn interactive(path: &PathBuf) -> Result<()> {
 pub(crate) fn run_ui(build: impl FnOnce(usize) -> Result<App>) -> Result<()> {
     // Settle the palette before the screen is ours: the background-colour query talks to
     // the terminal directly, and it must not race the alternate screen or the event loop.
-    // In particular, an invalid image opt-in must not silently become Unicode artwork.
     let config = Config::load()?;
-    let toolbar_images =
-        crate::toolbar_images::ToolbarImages::from_runtime(&config.ui)?.map(std::rc::Rc::new);
     crate::theme::install(
         crate::theme::resolve(|key| std::env::var(key).ok(), config.ui.theme, crate::theme::detect)?,
         &config.colors,
@@ -382,8 +399,7 @@ pub(crate) fn run_ui(build: impl FnOnce(usize) -> Result<App>) -> Result<()> {
         execute!(stdout(), EnableMouseCapture)?;
         let _ = execute!(stdout(), EnableBracketedPaste);
         // Shift+Enter is only distinguishable from Enter where the kitty keyboard protocol
-        // holds end to end (terminal, and any multiplexer in between). Ask for it; the flag
-        // gates the compose box's hint so it never advertises a key that cannot arrive.
+        // holds end to end (terminal, and any multiplexer in between). Ask for it.
         shift_enter = ratatui::crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false);
         if shift_enter {
             let _ = execute!(
@@ -393,26 +409,21 @@ pub(crate) fn run_ui(build: impl FnOnce(usize) -> Result<App>) -> Result<()> {
         }
         let width = doc_width(terminal.size().map_or(120, |s| s.width));
         build(width).and_then(|mut app| {
-            app.shift_enter = shift_enter;
             app.keys = config.keys;
             app.ui = config.ui;
-            app.toolbar_images.clone_from(&toolbar_images);
             app.prompts = config.prompts;
             app.send_intent = crate::app::host::send_intent();
             app.input_source = crate::app::input_source::InputSource::from_env();
             event_loop(&mut terminal, app)
         })
     })();
-    // The normal Ratatui diff owns visible placements. Free the cached virtual images
-    // on both success and errors, through the same backend, before leaving its screen.
-    let cleanup = toolbar_images.as_ref().map_or(Ok(()), |images| images.cleanup(terminal.backend_mut()));
     if shift_enter {
         let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
     }
     let _ = execute!(stdout(), DisableBracketedPaste);
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
-    result.and(cleanup.context("freeing toolbar images"))
+    result
 }
 
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Result<()> {

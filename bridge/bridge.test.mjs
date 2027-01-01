@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto"
 import { spawn } from "node:child_process"
 import { PassThrough } from "node:stream"
 import { browserTarget, wantsBrowser } from "../targets.mjs"
-import { createReceiver, listTargets } from "./receiver.mjs"
+import { createReceiver, dedupeTargets, listTargets } from "./receiver.mjs"
 import { encode, decodeStream, request } from "./wire.mjs"
 import { markdown, orderedNotes, safeUrl, validateReview } from "../browser/protocol.mjs"
 import { installBridge, resolveNode } from "../scripts/install-bridge.mjs"
@@ -169,6 +169,20 @@ test("receiver supports custom provider and custom deliver callback", async t =>
   assert.equal(delivered[0].batchID, batch.batchID)
   assert.ok(delivered[0].markdown.includes("Explain this paragraph"))
 })
+test("live discovery keeps one target per session and every workspace", () => {
+  const targets = [
+    { id: "older", provider: "opencode", sessionID: "ses_shared", registered: 10 },
+    { id: "workspace", provider: "opencode", kind: "workspace", registered: 1 },
+    { id: "newer", provider: "opencode", sessionID: "ses_shared", registered: 20 },
+    { id: "agy", provider: "agy", sessionID: "ses_shared", registered: 5 },
+    { id: "other", provider: "opencode", sessionID: "ses_other", registered: 3 },
+  ]
+  assert.deepEqual(dedupeTargets(targets).map(target => target.id), ["newer", "workspace", "agy", "other"])
+  assert.deepEqual(dedupeTargets([targets[0], targets[1]]).map(target => target.id), ["older", "workspace"])
+  const tui = { id: "tui", provider: "opencode", sessionID: "ses_shared", registered: 1, canCreate: true }
+  assert.deepEqual(dedupeTargets([tui, targets[2]]).map(target => target.id), ["tui"], "the receiver that can create sessions wins")
+  assert.deepEqual(dedupeTargets([targets[2], tui]).map(target => target.id), ["tui"])
+})
 test("automatic host setup resolves Node instead of the OpenCode executable", async t => {
   const root = await fixture(t), bin = path.join(root, "bin")
   await mkdir(bin)
@@ -201,6 +215,16 @@ test("native host uses exact origin allowlist and standard framed replies", asyn
   assert.equal(result.targets[0].title, "Generated title", "discovery must report the live title, not the one captured at registration")
   assert.deepEqual([result.targets[0].created, result.targets[0].updated], [1, 2])
   assert.equal(result.diskVersions, undefined)
+  const duplicate = await createReceiver({ root, sessionID: "ses_native", title: "Second receiver", directory: "/project",
+    client: { session: { get: async () => ({}) } } })
+  const workspace = await createReceiver({ root, title: "OpenCode home", directory: "/project",
+    client: { session: { get: async () => ({}) } }, createSession: async () => ({}) })
+  t.after(() => Promise.all([duplicate.close(), workspace.close()]))
+  const deduped = await exchange({ action: "targets" })
+  assert.equal(deduped.ok, true)
+  assert.deepEqual(deduped.targets.filter(target => target.sessionID).map(target => target.id), [duplicate.target.id],
+    "one row per session, from the newest receiver")
+  assert.equal(deduped.targets.filter(target => target.kind === "workspace").length, 1, "workspaces are not deduped")
   const unpacked = path.join(root, "separate-checkout")
   const profile = path.join(root, "chrome", "Profile 4")
   const extension = JSON.parse(await readFile(path.join(installation.extensionDirectory, "manifest.json"), "utf8"))

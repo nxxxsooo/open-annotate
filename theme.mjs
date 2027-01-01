@@ -5,7 +5,7 @@ import { promisify } from "node:util"
 
 const execute = promisify(execFile)
 
-export function themeColors(theme) {
+export function themeColors(theme, mode = "dark") {
   const roles = {
     foreground: "text.base",
     background: "background.base",
@@ -40,6 +40,16 @@ export function themeColors(theme) {
     selection: "background.action.primary.focused",
     "selection-fg": "text.action.primary.focused",
   }
+  // OpenCode's Mermaid palette (packages/merman/src/palette.ts); drawings keep the
+  // renderer's own palette when a host theme lacks these tokens.
+  const accent = theme.categorical?.[3] ? 3 : 0
+  const diagram = {
+    info: "text.feedback.info.base",
+    "diagram-accent": `categorical.${accent}.${mode === "light" ? 700 : 300}`,
+    "diagram-accent-text": `categorical.${accent}.${mode === "light" ? 800 : 200}`,
+  }
+  const lookup = name => name.split(".").reduce((value, key) => value?.[key], theme)
+  if (Object.values(diagram).every(name => lookup(name))) Object.assign(roles, diagram)
   const token = name => {
     const color = name.split(".").reduce((value, key) => value?.[key], theme)
     if (!color || [color.r, color.g, color.b, color.a].some(value =>
@@ -90,8 +100,8 @@ export function themeColors(theme) {
   return colors
 }
 
-export async function prepareTheme({ binary, theme, directory, env, signal }) {
-  const colors = themeColors(theme)
+export async function prepareTheme({ binary, theme, mode, directory, env, signal }) {
+  const colors = themeColors(theme, mode)
   const config = async environment => execute(binary, ["config"], {
     cwd: directory, env: environment, signal, timeout: 15000, maxBuffer: 1024 * 1024,
   })

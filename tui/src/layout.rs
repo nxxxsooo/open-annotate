@@ -13,7 +13,8 @@ use tui_markdown::{Options, StyleSheet};
 use crate::doc::{BlockKind, Document};
 use crate::srcmap::{LineOffsets, align};
 use crate::theme::{Surface, palette};
-use crate::wrap::{Row, wrap_columns, wrap_line, wrap_table};
+use crate::wrap::{Row, clip_line, wrap_columns, wrap_line, wrap_table};
+use unicode_width::UnicodeWidthChar;
 
 /// Rows of vertical space between blocks.
 const BLOCK_GAP: usize = 1;
@@ -62,6 +63,42 @@ pub(crate) struct RenderedBlock {
     pub(crate) rows: Vec<Row>,
     /// First screen row of this block in document coordinates.
     pub(crate) first_row: usize,
+    /// Mermaid box art drawn under the block heading, redrawn for each width.
+    picture: Option<Picture>,
+    /// Text lines after the heading list the diagram's targets, one per line.
+    outline: bool,
+    /// Show the lines after the heading under the drawing too, for target-by-target review.
+    list_targets: bool,
+    /// First row of each listed target, when the outline shows.
+    pub(crate) target_rows: Vec<usize>,
+    /// Where targets sit in the drawing: document row, display columns, target index.
+    pub(crate) hits: Vec<crate::mermaid::Hit>,
+}
+
+/// A Mermaid drawing for the last width it was laid out for; `None` when it cannot fit.
+#[derive(Debug)]
+struct Picture {
+    diagram: crate::mermaid::Diagram,
+    width: usize,
+    drawn: Option<(crate::mermaid::Drawing, Vec<crate::mermaid::Hit>)>,
+}
+
+impl Picture {
+    fn set(&mut self, width: usize, drawing: Option<crate::mermaid::Drawing>) {
+        self.width = width;
+        self.drawn = drawing.map(|drawing| {
+            let hits = crate::mermaid::locate(&drawing.text, &drawing.regions, &self.diagram);
+            (drawing, hits)
+        });
+    }
+}
+
+/// How Mermaid blocks show: drawn (with the target outline for `outline`) or as source.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct DiagramView {
+    pub(crate) source: bool,
+    /// The block whose targets are listed under its drawing, for target-by-target review.
+    pub(crate) outline: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -69,6 +106,45 @@ pub(crate) struct DocLayout {
     pub(crate) width: usize,
     pub(crate) blocks: Vec<RenderedBlock>,
     pub(crate) total_rows: usize,
+}
+
+impl RenderedBlock {
+    /// The target drawn at a cell, else the listed target on that row.
+    pub(crate) fn target_at(&self, row: usize, col: usize) -> Option<usize> {
+        self.hits
+            .iter()
+            .find(|(r, cols, _)| *r == row && cols.contains(&col))
+            .map(|(.., index)| *index)
+            .or_else(|| self.target_rows.partition_point(|first| *first <= row).checked_sub(1))
+    }
+
+    /// Where the cursor goes for a target: its outline row, else its place in the drawing.
+    pub(crate) fn target_spot(&self, index: usize) -> (usize, usize) {
+        self.target_rows
+            .get(index)
+            .map(|row| (*row, 0))
+            .or_else(|| self.hits.iter().find(|hit| hit.2 == index).map(|(row, cols, _)| (*row, cols.start)))
+            .unwrap_or((self.first_row, 0))
+    }
+
+    /// The topmost row `index` is drawn on and its leftmost column there.
+    pub(crate) fn drawn_anchor(&self, index: usize) -> Option<(usize, usize)> {
+        self.hits
+            .iter()
+            .filter(|hit| hit.2 == index)
+            .min_by_key(|(row, cols, _)| (*row, cols.start))
+            .map(|(row, cols, _)| (*row, cols.start))
+    }
+
+    /// Whether a drawn target covers the cell.
+    pub(crate) fn drawn_at(&self, row: usize, col: usize) -> bool {
+        self.hits.iter().any(|(r, cols, _)| *r == row && cols.contains(&col))
+    }
+
+    /// Columns of `index` drawn on `row`.
+    pub(crate) fn drawn(&self, index: usize, row: usize) -> impl Iterator<Item = &Range<usize>> {
+        self.hits.iter().filter(move |(r, _, i)| *r == row && *i == index).map(|(_, cols, _)| cols)
+    }
 }
 
 fn render_block(doc: &Document, index: usize) -> (Text<'static>, Vec<LineOffsets>) {
@@ -229,6 +305,18 @@ fn restyle(text: &mut Text<'static>, kind: BlockKind, surface: &Surface) {
     }
 }
 
+fn source_lines(diagram: &crate::mermaid::Diagram) -> (Vec<Line<'static>>, Vec<LineOffsets>) {
+    diagram
+        .source
+        .lines()
+        .zip(&diagram.offsets)
+        .map(|(line, start)| {
+            let offsets = line.char_indices().map(|(pos, _)| Some(start + pos)).collect();
+            (Line::styled(line.to_owned(), Styles.code()), offsets)
+        })
+        .unzip()
+}
+
 fn own(text: Text<'_>) -> Text<'static> {
     let lines = text
         .lines
@@ -245,13 +333,55 @@ fn own(text: Text<'_>) -> Text<'static> {
 impl DocLayout {
     /// Render every block once (the expensive part) and lay out for `width`.
     pub(crate) fn build(doc: &Document, width: usize) -> Self {
+        Self::with_view(doc, width, DiagramView::default())
+    }
+
+    pub(crate) fn with_view(doc: &Document, width: usize, view: DiagramView) -> Self {
         let blocks = doc
             .blocks
             .iter()
             .enumerate()
             .map(|(i, block)| {
-                let (text, offsets) = render_block(doc, i);
-                RenderedBlock { text, offsets, kind: block.kind, rows: Vec::new(), first_row: 0 }
+                let diagram = block.diagram.as_ref().filter(|_| !view.source);
+                let picture =
+                    diagram.map(|diagram| Picture { diagram: diagram.clone(), width: 0, drawn: None });
+                let outline = diagram.is_some_and(|diagram| !diagram.targets.is_empty());
+                // Where a drawing cannot fit, the target outline (or the source) stands in for it.
+                let (text, offsets) = if let Some(diagram) = diagram {
+                    let head = format!("Mermaid {} · {}", diagram.block, diagram.title());
+                    let mut offsets = vec![vec![Some(block.range.start); head.chars().count()]];
+                    let mut lines = vec![Line::styled(head, Style::new().fg(palette().subheading))];
+                    let mut message = 0;
+                    for (index, target) in diagram.targets.iter().enumerate() {
+                        if let Some(row) = diagram.outline(index, &mut message) {
+                            offsets.push(diagram.outline_offsets(target, &row));
+                            lines.push(Line::from(row));
+                        }
+                    }
+                    if !outline {
+                        let (source, source_offsets) = source_lines(diagram);
+                        lines.extend(source);
+                        offsets.extend(source_offsets);
+                    }
+                    (Text::from(lines), offsets)
+                } else if let Some(diagram) = &block.diagram {
+                    let (lines, offsets) = source_lines(diagram);
+                    (Text::from(lines), offsets)
+                } else {
+                    render_block(doc, i)
+                };
+                RenderedBlock {
+                    text,
+                    offsets,
+                    kind: block.kind,
+                    rows: Vec::new(),
+                    first_row: 0,
+                    picture,
+                    outline,
+                    list_targets: view.outline == Some(i),
+                    target_rows: Vec::new(),
+                    hits: Vec::new(),
+                }
             })
             .collect();
         let mut layout = Self { width: 0, blocks, total_rows: 0 };
@@ -259,15 +389,86 @@ impl DocLayout {
         layout
     }
 
+    /// How many shown diagrams draw within `width` (the rest list their targets).
+    pub(crate) fn drawable_at(&self, width: usize) -> usize {
+        let sources: Vec<&str> = self
+            .blocks
+            .iter()
+            .filter_map(|b| b.picture.as_ref())
+            .map(|p| p.diagram.source.as_str())
+            .collect();
+        if sources.is_empty() { 0 } else { crate::mermaid::drawable(&sources, width) }
+    }
+
     /// Re-wrap for a new width without re-rendering markdown.
     pub(crate) fn reflow(&mut self, width: usize) {
         let width = width.max(1);
         self.width = width;
+        // One renderer run draws every diagram not yet laid out at this width.
+        let stale: Vec<&mut Picture> =
+            self.blocks.iter_mut().filter_map(|b| b.picture.as_mut()).filter(|p| p.width != width).collect();
+        if !stale.is_empty() {
+            let sources: Vec<&str> = stale.iter().map(|picture| picture.diagram.source.as_str()).collect();
+            let drawings = crate::mermaid::drawings(&sources, width);
+            for (picture, drawing) in stale.into_iter().zip(drawings) {
+                picture.set(width, drawing);
+            }
+        }
         let mut row = 0usize;
         for block in &mut self.blocks {
             block.first_row = row;
             let lines = || block.text.lines.iter().zip(&block.offsets);
-            block.rows = if block.kind == BlockKind::Table {
+            block.rows = if let Some(picture) = &mut block.picture {
+                block.target_rows.clear();
+                block.hits.clear();
+                let mut lines = lines();
+                // A drawing stands alone, as in `OpenCode`; the heading names the outline.
+                let heading = lines.next();
+                let mut rows: Vec<Row> = Vec::new();
+                if picture.drawn.is_none()
+                    && let Some((line, offsets)) = heading
+                {
+                    rows.extend(wrap_columns(line, offsets, width));
+                }
+                let top = row + rows.len();
+                let targets = &picture.diagram.targets;
+                let drawn = picture.drawn.as_ref().is_some_and(|(drawing, hits)| {
+                    for (index, (line, text)) in drawing.lines.iter().zip(&drawing.text).enumerate() {
+                        // Drawn targets carry their source offset, so their notes highlight them.
+                        let mut column = 0;
+                        let offsets: Vec<_> = text
+                            .chars()
+                            .map(|ch| {
+                                let at = column;
+                                column += ch.width().unwrap_or(0).max(1);
+                                hits.iter()
+                                    .find(|(r, cols, _)| *r == index && cols.contains(&at))
+                                    .and_then(|(.., target)| targets.get(*target))
+                                    .map(|target| target.range.start)
+                            })
+                            .collect();
+                        rows.push(clip_line(line, &offsets, width));
+                    }
+                    block.hits.extend(
+                        hits.iter()
+                            .filter(|(_, cols, _)| cols.start < width)
+                            .map(|(r, cols, target)| (top + r, cols.start..cols.end.min(width), *target)),
+                    );
+                    true
+                });
+                if !drawn || block.list_targets {
+                    if drawn {
+                        rows.push(clip_line(&Line::default(), &[], width));
+                    }
+                    for (line, offsets) in lines {
+                        if block.outline {
+                            block.target_rows.push(row + rows.len());
+                        }
+                        rows.extend(wrap_columns(line, offsets, width));
+                    }
+                }
+                rows
+            } else if block.kind == BlockKind::Table {
                 wrap_table(&block.text.lines, &block.offsets, width)
             } else if block.kind.preserves_columns() {
                 lines().flat_map(|(l, o)| wrap_columns(l, o, width)).collect()
@@ -431,6 +632,28 @@ mod tests {
         let quote = doc.source.find("**题库").expect("present");
         let range = quote..quote + "**题库：**把".len();
         assert_eq!(layout.rendered_in_range(&doc.source, &range), "题库：把");
+    }
+
+    #[test]
+    fn mermaid_drawings_redraw_within_each_width() {
+        let doc = Document::parse(
+            "```mermaid\nflowchart LR\n  A[User Scripts 卡片<br/>每分钟检查心跳] --> B[fit-feishu-watcher sidecar<br/>UID 10001]\n  \
+             B -->|lark-cli 只读轮询| C[FIT 飞书 私聊和 3 个群]\n  B -->|127.0.0.1:4096| D[opencode-unraid 容器<br/>keel]\n  \
+             D -->|FIT_RESULT| B\n  B -->|FIT bot 私信| E[Mingjian]\n```\n"
+                .to_owned(),
+        );
+        let mut layout = DocLayout::build(&doc, 160);
+        // Panes wide enough draw it as OpenCode does, folded where narrower; too narrow lists its targets.
+        for (width, drawn) in [(160, true), (60, true), (40, false)] {
+            layout.reflow(width);
+            let block = layout.blocks.first().expect("diagram");
+            let text: Vec<String> = block.rows.iter().map(|row| row.line.to_string()).collect();
+            assert_eq!(text.iter().any(|line| line.contains("│ Mingjian │")), drawn, "{text:#?}");
+            assert_eq!(text.iter().any(|line| line.contains("Mermaid 1 · Flowchart")), !drawn);
+            assert!(block.rows.iter().all(|row| row.cells.len() <= width), "{text:#?}");
+            assert_eq!(block.target_rows.is_empty(), drawn);
+            assert!(!text.iter().any(|line| line.contains("-->")));
+        }
     }
 
     #[test]

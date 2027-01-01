@@ -20,7 +20,7 @@ export async function resolveNode({ execPath = process.execPath, pathEnv = proce
   }
   throw new Error("Can't find Node.js 22+ for the browser native host; run npm run install:bridge with Node.js")
 }
-export async function installBridge({ profileDirectory = chromeDirectory(), installRoot = path.join(os.homedir(), ".local/share/opencode-annotate/native"), node, targetsDirectory = registryRoot() } = {}) {
+export async function installBridge({ profileDirectory = chromeDirectory(), installRoot = path.join(os.homedir(), ".local/share/open-annotate/native"), node, targetsDirectory = registryRoot() } = {}) {
   node ??= await resolveNode()
   const manifest = JSON.parse(await readFile(path.join(extensionDirectory, "manifest.json"), "utf8"))
   const extensionID = manifestExtensionID(manifest)

@@ -302,6 +302,15 @@ pub(crate) struct Colors {
     /// Link labels.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) link_text: Option<ColorValue>,
+    /// Informational text; with the two diagram roles it feeds the Mermaid drawing palette.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) info: Option<ColorValue>,
+    /// Mermaid groups, notes and their connectors.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) diagram_accent: Option<ColorValue>,
+    /// Mermaid state-diagram note text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) diagram_accent_text: Option<ColorValue>,
     /// The send button with feedback to send, and its label.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) send: Option<ColorValue>,
@@ -364,6 +373,9 @@ impl Palette {
         optional(&mut self.surface.list_number, colors.list_number);
         optional(&mut self.surface.rule, colors.rule);
         optional(&mut self.surface.link_text, colors.link_text);
+        optional(&mut self.surface.info, colors.info);
+        optional(&mut self.surface.diagram_accent, colors.diagram_accent);
+        optional(&mut self.surface.diagram_accent_text, colors.diagram_accent_text);
         set(&mut self.send_bg, colors.send);
         set(&mut self.send_fg, colors.send_fg);
         set(&mut self.sent_bg, colors.sent);

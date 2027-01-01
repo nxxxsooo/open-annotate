@@ -197,9 +197,13 @@ def open_review(label, command="/annotate", filename="last-reply.md"):
             assert not cells[-EXPECTED_MARGIN:].strip(), f"Right margin: {row!r}"
 
 
-def annotate(note, label):
+def open_compose(label):
     keys("c")
-    wait("comment", f"{label}-compose")
+    wait("╭────", label)
+
+
+def annotate(note, label):
+    open_compose(f"{label}-compose")
     literal(note)
     keys("Enter")
     wait(note, label)
@@ -223,7 +227,7 @@ try:
     config_env = {key: value for key, value in os.environ.items() if key != "PLANNOTATOR_TUI_CONFIG"}
     effective = subprocess.run([str(launcher), "config"], env=config_env,
                                capture_output=True, text=True, check=True, timeout=15).stdout
-    assert effective.startswith(f"# {root / 'tui.toml'}\n") and "toolbar_images" not in effective
+    assert effective.startswith(f"# {root / 'tui.toml'}\n")
     explicit_config = root / "explicit-tui.toml"
     explicit_config.write_text("[ui]\ndoc_width = 91\n")
     effective = subprocess.run([str(launcher), "config"],
@@ -477,8 +481,7 @@ export default {{
     if SEND_KEY:
         # Ctrl+S mid-comment saves it and sends without OpenCode's confirmation.
         open_review("send-key-open")
-        keys("c")
-        wait("ctrl+s sends", "send-key-compose")
+        open_compose("send-key-compose")
         literal("SMOKE one-key feedback")
         keys("C-s")
         output = wait("Sent 1 annotation", "send-key-sent")
@@ -564,7 +567,7 @@ export default {{
                       ["-R", str(unpacked)], ["-a", "Google Chrome", html_file.as_uri()]], opened
 
     # Automatic registration provides a receiver without a separate command.
-    registry = fixture_home / ".local/share/opencode-annotate/targets"
+    registry = fixture_home / ".local/share/open-annotate/targets"
     target = next(json.loads(p.read_text()) for p in registry.glob("*.json")
                   if json.loads(p.read_text()).get("sessionID") == session)
     batch = {"action": "send", "targetID": target["id"], "batchID": "12345678-1234-1234-1234-123456789012",

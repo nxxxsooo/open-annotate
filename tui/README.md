@@ -1,6 +1,6 @@
 # Annotate TUI
 
-The terminal reviewer is an owned component of **OpenCode Annotate**. Source, tests,
+The terminal reviewer is an owned component of **Open Annotate**. Source, tests,
 builds and releases live in this repository; `tui/` is an ordinary subfolder.
 
 ## Source and build
@@ -28,8 +28,8 @@ Windows native tests run in CI; the OpenCode terminal handoff still needs Window
 
 ## Configuration and delivery
 
-User layout and key settings live in `~/.config/opencode-annotate/tui.toml`
-(`%APPDATA%/opencode-annotate/tui.toml` on Windows). A comfortable layout:
+User layout and key settings live in `~/.config/open-annotate/tui.toml`
+(`%APPDATA%/open-annotate/tui.toml` on Windows). A comfortable layout:
 
 ```toml
 [ui]
@@ -42,7 +42,9 @@ doc_width = 120
 an empty string sends the notes alone. `annotate-tui config` prints the default.
 
 Hosted reviews write their send intent for the adapter: `q` sends notes and returns,
-`Ctrl+S` also saves an open comment, and `Ctrl+C` returns to the adapter's confirmation.
+and `Ctrl+C` returns to the adapter's confirmation while browsing. In a comment or edit
+box, `Enter` saves, `Ctrl+S` saves and sends, and `Esc` cancels. Use `Shift+Enter` (on
+terminals that distinguish it), `Alt+Enter`, or `Ctrl+J` to insert a line break.
 The adapters own session targeting and delivery. Markdown labels such as `**题库：**把`
 render in bold while selections still map to original source bytes.
 
@@ -51,8 +53,8 @@ keys remain stable so existing retained drafts can be recovered. They do not fet
 load anything from another project. `PLANNOTATOR_TUI_CONFIG` selects a private per-review
 theme copy; the user's file stays intact.
 
-Standalone annotation data defaults to `~/.local/share/opencode-annotate/tui`
-(`%LOCALAPPDATA%/opencode-annotate/tui` on Windows). Hosted reviews use their own private
+Standalone annotation data defaults to `~/.local/share/open-annotate/tui`
+(`%LOCALAPPDATA%/open-annotate/tui` on Windows). Hosted reviews use their own private
 snapshot stores. An explicit `PLANNOTATOR_DATA_DIR` can still open a retained older draft.
 
 ## Herdr
@@ -138,59 +140,6 @@ Keep the AGY pane focused while the popup opens. `q` sends pending notes and
 closes; with no notes it just closes. `Ctrl+C` closes without sending.
 
 
-## Local image-toolbar trial
-
-The default toolbar remains Unicode. To opt in, add to the TUI config selected by
-`PLANNOTATOR_TUI_CONFIG` (otherwise the platform-specific path above):
-
-```toml
-[ui]
-toolbar_images = "/absolute/path/to/your/local/artwork"
-toolbar_image_protocol = "kitty"
-# Only needed when the terminal's window-size ioctl omits pixel dimensions:
-# toolbar_image_cell_size = [8, 16] # measured cell width and height, not a guess
-```
-
-The directory must contain these four PNGs:
-`emoji_thumbsup_v2.png`, `emoji_typing.png`, `emoji_done.png`, `emoji_get_v3.png`.
-Supply artwork you are permitted to use. None is included in this repository or binary.
-Missing or invalid assets/configuration stop startup before terminal ownership.
-
-`kitty` explicitly asserts that you have verified **Kitty graphics with Unicode
-placeholders** end to end; ordinary Kitty keyboard support or environment variables do
-not establish this. This trial makes no graphics capability queries, offers no halfblock
-substitution, rejects known incompatible terminals and tmux/screen/zellij, and changes no
-multiplexer settings. Unknown transports still require your own verification. Disable by
-removing all three `toolbar_image*` keys if your terminal cannot display it. Restart after
-changing font/cell pixel size. A configured cell-size override takes precedence and skips
-the ioctl; measure at the actual display's DPI, including through any PTY proxy.
-Cell pixels determine the artwork canvas; the Kitty virtual placement declares its
-column count and one-row height explicitly so the placeholder grid does not depend on
-the terminal or PTY proxy reporting the same pixel dimensions.
-
-Artwork is approximately square, centered at 85% of one cell row's height, with a bold,
-action-colored key beside each
-button. Buttons wrap; those that cannot fit completely are hidden without mouse targets.
-Keys still work: `a` approval, `c` comment, Enter done, `g` get; `w`, `d`, `y`, Esc stay
-key-only. Custom key bindings remain authoritative. Images are decoded/encoded once,
-placements follow the Ratatui buffer diff, and only this instance's image IDs are freed
-on normal/error exit.
-
-For a query-free backend escape capture using generated gradient PNGs (not your artwork):
-
-```sh
-ANNOTATE_TEST_KITTY_CAPTURE="$TMPDIR/annotate-kitty.ansi" \
-  cargo test --manifest-path tui/Cargo.toml kitty_backend_emits_cached_pixel_payload_and_owned_cleanup
-```
-
-This proves payload/placeholder output and cache behavior, not terminal compatibility.
-The ordinary `--snapshot` command intentionally remains text-only and query-free.
-
-The local November 10 trial rendered the selected four PNGs in an isolated Ghostty 1.4.0
-window through ghost-complete 0.19.1. Dismiss and comment composition removed the images;
-the exit capture contained four owned-image deletions and alternate-screen restoration.
-This is a local opt-in experiment, not a release or a guarantee for other terminals.
-
 ## Ownership and provenance
 
 This code was imported from the customized Plannotator TUI 0.9.4 codebase at source commit
@@ -213,6 +162,7 @@ passed with theme inheritance, one-key sends, cancellation and captured-session 
 The redundant reviewer repository and local checkout were removed on 2026-10-29 after
 publication verification; recoverable history is retained privately. `tui/` is the sole
 maintained source. Releases follow the repository's [release process](../docs/releasing.md).
+
 ## Herdr.app reply review
 
 Run `annotate-tui hc last` in a local Herdr.app terminal, or pass `--terminal <address>`.

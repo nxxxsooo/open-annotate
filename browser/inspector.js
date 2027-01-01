@@ -38,6 +38,9 @@
     return parts.join(", ")
   }
   function selector(element) {
+    if (element.dataset?.mermaidTarget && mermaidElement(element) === element) {
+      return `[data-mermaid-target="${CSS.escape(element.dataset.mermaidTarget)}"]`
+    }
     const document = element.ownerDocument
     const parts = []
     for (let node = element; node?.nodeType === 1; node = node.parentElement) {
@@ -49,8 +52,44 @@
     if (document.querySelectorAll(result).length !== 1) throw new Error("Element cannot be uniquely located")
     return result
   }
+  function mermaidElement(element) {
+    if (location.protocol === "file:" && document.documentElement.hasAttribute("data-open-annotate-mermaid")) {
+      return element?.closest("[data-mermaid-anchor]")
+    }
+  }
   const editable = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])'
   const excluded = `${editable},script,style,noscript,template,[hidden],[aria-hidden="true"]`
+  const contextElement = element => element.closest("p,li,blockquote,pre,td,th,section,article,main") || element
+  function validateTarget(element) {
+    if (!element || element.getRootNode() !== document) throw new Error("Select content in the main page")
+    const style = getComputedStyle(element)
+    if (element.closest("[hidden],script,style,noscript,template") || style.display === "none" || style.visibility === "hidden") throw new Error("Choose a visible page element")
+    if (["iframe", "frame"].includes(element.localName)) throw new Error("This frame is from another site; Annotate can't read it")
+    if (["canvas", "embed", "object"].includes(element.localName)) throw new Error("This content type is unsupported")
+  }
+  function pickTarget(target) {
+    let element = mermaidElement(target) || target
+    if (element === target && target?.closest("[aria-hidden=true]")) element = target.closest('button,a,[role="button"]') || target.parentElement
+    if (!element) throw new Error("Choose a visible page element")
+    element = element.closest(editable) || element
+    validateTarget(element)
+    const omitted = textFilter()
+    if (omitted(element) && !element.matches(editable)) throw new Error("Choose a visible page element")
+    if (element.dataset.element) return { element, name: element.dataset.element }
+    const directText = node => {
+      if (!node || omitted(node)) return ""
+      for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE && child.data.trim()) return child.data.trim().slice(0, 60)
+      }
+      return ""
+    }
+    const labelledBy = (element.getAttribute("aria-labelledby") || "").trim().split(/\s+/).slice(0, 4)
+    const tag = element.localName
+    const name = labelledBy.map(id => id && directText(document.getElementById(id))).filter(Boolean).join(" ") ||
+      element.getAttribute("aria-label")?.trim() || element.getAttribute("alt")?.trim() || element.getAttribute("title")?.trim() ||
+      (tag === "input" ? element.placeholder.trim() || element.type : directText(element))
+    return { element, name: name ? `${tag} "${name.slice(0, 60)}"` : tag }
+  }
   function textFilter() {
     const cache = new WeakMap()
     return function omitted(element) {
@@ -86,28 +125,56 @@
     const contents = document.createRange(); contents.selectNodeContents(element)
     return safeText(contents, omitted).trim() || element.getAttribute("aria-label") || element.getAttribute("alt") || element.localName
   }
+  function phraseRanges(element, { quote, prefix = "", suffix = "" }) {
+    if (!quote) return []
+    const omitted = textFilter(), context = contextElement(element)
+    const walker = document.createTreeWalker(context, NodeFilter.SHOW_TEXT)
+    const spans = []
+    let text = "", first = -1, last = -1
+    for (let node; (node = walker.nextNode());) {
+      if (omitted(node.parentElement) || !node.length) continue
+      const start = text.length
+      text += node.data
+      if (!element.contains(node)) continue
+      if (first < 0) first = start
+      last = text.length
+      spans.push({ node, start, end: last })
+    }
+    if (first < 0) return []
+    let match = -1
+    for (let at = text.indexOf(quote, first); at >= 0 && at + quote.length <= last; at = text.indexOf(quote, at + 1)) {
+      if (!text.startsWith(suffix, at + quote.length) || at < prefix.length || !text.startsWith(prefix, at - prefix.length)) continue
+      if (match >= 0) return []
+      match = at
+    }
+    if (match < 0) return []
+    // Separate ranges keep skipped editors and hidden descendants out of the painted fragments.
+    const ranges = []
+    for (const { node, start, end } of spans) {
+      if (end <= match || start >= match + quote.length) continue
+      const range = document.createRange()
+      range.setStart(node, Math.max(0, match - start))
+      range.setEnd(node, Math.min(node.length, match + quote.length - start))
+      ranges.push(range)
+    }
+    return ranges
+  }
   function capture(element, range) {
-    if (!element || element.getRootNode() !== document) throw new Error("Select content in the main page")
-    // Decorative SVGs commonly carry aria-hidden. Point to their visible control instead.
-    if (!range && element.closest("[aria-hidden=true]")) element = element.closest('button,a,[role="button"]') || element.parentElement
-    if (!element) throw new Error("Choose a visible page element")
-    const style = getComputedStyle(element)
-    if (element.closest("[hidden],script,style,noscript,template") || style.display === "none" || style.visibility === "hidden") throw new Error("Choose a visible page element")
-    if (["iframe", "frame"].includes(element.localName)) throw new Error("This frame is from another site; Annotate can't read it")
-    if (["canvas", "embed", "object"].includes(element.localName)) throw new Error("This content type is unsupported")
+    const pick = range ? null : pickTarget(element)
+    if (pick) element = pick.element
+    else validateTarget(element)
     const omitted = textFilter()
-    const contents = document.createRange(); contents.selectNodeContents(element)
-    const visibleText = safeText(contents, omitted).trim()
-    const container = element.closest("p,li,blockquote,pre,td,th,section,article,main") || element
-    let quote = "", prefix = "", suffix = ""
+    const container = contextElement(element)
+    let name = pick?.name, quote = "", prefix = "", suffix = ""
     if (range) {
+      const contents = document.createRange(); contents.selectNodeContents(element)
+      name = identifyElement(element, safeText(contents, omitted).trim())
       quote = safeText(range, omitted)
       if (!quote.trim()) throw new Error("Editable values are private. Use Pick an element to annotate the control itself.")
       const before = document.createRange(); before.selectNodeContents(container); before.setEnd(range.startContainer, range.startOffset)
       const after = document.createRange(); after.selectNodeContents(container); after.setStart(range.endContainer, range.endOffset)
       prefix = [...safeText(before, omitted)].slice(-160).join(""); suffix = [...safeText(after, omitted)].slice(0, 160).join("")
     } else {
-      element = element.closest(editable) || element
       quote = elementText(element, omitted)
       for (const [sibling, side] of [[element.previousElementSibling, "before"], [element.nextElementSibling, "after"]]) {
         if (!sibling) continue
@@ -118,8 +185,10 @@
     }
     if (quote.length > 4000) throw new Error("Choose at most 4000 characters")
     const rect = (range || element).getBoundingClientRect()
+    const target = !range && mermaidElement(element)
     return { type: range ? "text" : "element", quote, prefix, suffix, selector: selector(element), fullPath: selector(element),
-      element: identifyElement(element, visibleText), styles: getComputedSnapshot(element), accessibility: getA11yInfo(element),
+      ...(target && { mermaid: JSON.parse(target.dataset.mermaidAnchor) }),
+      element: name, styles: getComputedSnapshot(element), accessibility: getA11yInfo(element),
       rect: Object.fromEntries(["x", "y", "width", "height"].map(key => [key, Math.round(rect[key])])),
       viewport: { width: innerWidth, height: innerHeight, scrollX, scrollY } }
   }
@@ -196,5 +265,5 @@
     }
     return selectors.length ? { selectors, url: location.href } : null
   }
-  globalThis.AnnotateInspector = { capture, captureArea, text: elementText, frame }
+  globalThis.AnnotateInspector = { capture, captureArea, mermaidElement, pickTarget, phraseRanges, text: elementText, frame }
 })();

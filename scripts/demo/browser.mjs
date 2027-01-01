@@ -7,7 +7,7 @@ import assert from "node:assert/strict"
 import { installBridge } from "../../.local/demo-release/package/scripts/install-bridge.mjs"
 import { createReceiver } from "../../.local/demo-release/package/bridge/receiver.mjs"
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core")
+import { launchChrome, nextPage, label, named, control, waitText } from "../testing/chrome.mjs"
 const temp = await mkdtemp(path.join(os.homedir(), ".cache/oa-demo-"))
 const html = await readFile(new URL("product.html", import.meta.url))
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(html) })
@@ -18,12 +18,10 @@ try {
   const installation = await installBridge({ profileDirectory: path.join(temp, "chrome"), installRoot: path.join(temp, "host"), targetsDirectory })
   receiver = await createReceiver({ root: targetsDirectory, sessionID: "ses_synthetic_demo", title: "Project search review", directory: "/demo/fieldnotes", resume: false,
     client: { session: { get: async () => ({}), prompt: async () => { throw new Error("Demo must never send feedback") } } } })
-  context = await chromium.launchPersistentContext(path.join(temp, "chrome"), {
-    executablePath: process.env.CHROMIUM_PATH || chromium.executablePath(), headless: true,
-    viewport: { width: 1200, height: 800 },
-    args: [`--disable-extensions-except=${installation.extensionDirectory}`, `--load-extension=${installation.extensionDirectory}`, "--enable-unsafe-extension-debugging"],
-  })
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker")
+  const driver = await launchChrome({ profile: path.join(temp, "chrome"), extension: installation.extensionDirectory,
+    viewport: { width: 1200, height: 800 } })
+  context = driver.browser
+  const { cdp, worker } = driver
   await worker.evaluate(async () => {
     const deadline = Date.now() + 5000
     while (!chrome.action.onClicked.hasListeners()) {
@@ -34,27 +32,26 @@ try {
   const page = await context.newPage()
   await page.goto(`http://127.0.0.1:${server.address().port}/projects`)
   await page.bringToFront() // Isolated headless profile only.
-  const cdp = await context.browser().newBrowserCDPSession()
   const { targetInfos } = await cdp.send("Target.getTargets", { filter: [{ type: "tab", exclude: false }, { exclude: true }] })
   const target = targetInfos.find(t => t.url === page.url())
   await cdp.send("Extensions.triggerAction", { id: installation.extensionID, targetId: target.targetId })
-  await page.waitForSelector("[data-opencode-annotate]", { state: "attached" })
-  const opened = context.waitForEvent("page", { predicate: p => p.url().includes("panel.html") })
+  await page.waitForSelector("[data-opencode-annotate]")
+  const opened = nextPage(context, `chrome-extension://${installation.extensionID}/panel.html`)
   await worker.evaluate(() => chrome.tabs.create({ url: chrome.runtime.getURL("panel.html"), active: false }))
   const panel = await opened
-  await panel.setViewportSize({ width: 440, height: 740 })
-  await panel.locator("#page-title").filter({ hasText: "Project search · Fieldnotes" }).waitFor()
-  await panel.locator("#paired").filter({ hasText: "Project search review" }).waitFor()
-  await panel.getByRole("button", { name: "Pick element", exact: true }).click()
-  await panel.getByRole("button", { name: "Cancel pick (Esc)", exact: true }).waitFor()
-  await page.locator("#empty").click()
-  await panel.locator("#quote").filter({ hasText: "No projects match your search." }).waitFor()
-  await panel.getByLabel("Your feedback").fill("Add a Clear search action so people can recover without retyping.")
-  await panel.getByRole("button", { name: "Add note", exact: true }).click()
-  await panel.locator("#count").filter({ hasText: "1 note" }).waitFor()
-  assert.match(await panel.locator("#notes").innerText(), /Clear search/)
-  assert.equal(await panel.locator("#send").isEnabled(), true)
-  assert.match(await panel.locator("#send-label").innerText(), /Send/)
+  await panel.setViewport({ width: 440, height: 740 })
+  await waitText(panel, "#page-title", "Project search · Fieldnotes")
+  await waitText(panel, "#paired", "Project search review")
+  await control(panel, named("button", "Pick element")).click()
+  await control(panel, named("button", "Cancel pick (Esc)")).waitFor()
+  await control(page, "#empty").click()
+  await waitText(panel, "#quote", "No projects match your search.")
+  await control(panel, label("Your feedback")).fill("Add a Clear search action so people can recover without retyping.")
+  await control(panel, named("button", "Add note")).click()
+  await waitText(panel, "#count", "1 note")
+  assert.match(await control(panel, "#notes").innerText(), /Clear search/)
+  assert.equal(await control(panel, "#send").isEnabled(), true)
+  assert.match(await control(panel, "#send-label").innerText(), /Send/)
   await mkdir("docs/assets", { recursive: true })
   await panel.screenshot({ path: "docs/assets/browser-review.png" })
   console.log("Captured published 0.13.0 extension: 1 saved synthetic note; no send invoked.")

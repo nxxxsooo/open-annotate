@@ -1,5 +1,216 @@
 # Changelog
 
+## Unreleased
+
+- Herdr.app: `annotate-tui hc last` reviews the latest reply of the AGY, OpenCode, Claude
+  Code, Codex or Pi agent in a terminal, including sub-agents, and sends the notes back with
+  `hc send`. `--newest` skips the picker and `--print` only reports the resolved session.
+- `annotate-tui last` reads two more hosts, AGY (`--host agy`, detected inside AGY shells)
+  and Command Code (`--host cmd`), and takes OpenCode, Claude Code, Copilot and other
+  transcript reader updates from plannotator-tui 0.12.0.
+
+## 0.32.1 — Skip silent notice replies
+
+- `/annotate`, the text picker and auto-review skip replies that hold only HTML comments,
+  such as the `<!-- -->` an agent returns to an injected notice, and use the reply before.
+
+## 0.32.0 — Open Annotate in Oh My Pi
+
+- `npm run install:omp` installs `/annotate` for Oh My Pi (omp), replacing omp's bundled
+  command without changing settings; `npm run install:omp -- --undo` brings it back.
+  Restart omp after either.
+- `/annotate` reviews the latest reply and `/annotate <file>` a local document in the
+  omp terminal; `q` or `Ctrl+S` sends the notes to the same session, and `Ctrl+C` asks first.
+
+## 0.31.6 — Comment rail yields to diagrams
+
+- The TUI comment rail narrows to its 28-column minimum when the columns it frees let
+  a Mermaid diagram draw instead of listing its targets; otherwise it keeps its width.
+
+## 0.31.5 — Mermaid flowcharts fit narrower panes
+
+- A flowchart, state or Gantt diagram whose drawing came out wider than the pane is
+  redrawn with a narrower layout until it fits, instead of falling back to the target
+  outline. The renderer's fold width does not bound its output, so a 15-line flowchart
+  that drew 97 columns in a 91-column pane now draws 86.
+
+## 0.31.4 — Review dialog scales with the window
+
+- The desktop review dialog takes 70% of the window width and 75% of its height,
+  like Another's `/ref` dialog, never below OpenCode's 880 by 680px and always 32px
+  from the window edges.
+
+## 0.31.3 — AGY conversation titles in the browser companion
+
+- AGY sessions in the Chrome companion's list show the conversation title instead
+  of the folder name. The receiver reads the title on every probe, so a title
+  written after the session registered appears without a restart. Already-running
+  AGY sessions pick this up when they restart.
+
+## 0.31.2 — Medium review dialog
+
+- The desktop review dialog grows to at most 1200 by 820px (48px from the window
+  edges) instead of filling the window.
+
+## 0.31.1 — Larger review dialog
+
+- The desktop review dialog fills the window, leaving a 24px margin, instead of
+  OpenCode's 880 by 680px cap for large dialogs.
+
+## 0.31.0 — Desktop sessions in the browser companion
+
+- OpenCode Desktop sessions appear in the Chrome companion's session list. The
+  plugin registers each running top-level session from the plugin instance that
+  owns its location, skips subagent child sessions, keeps at most 20 (the least
+  recently run drops out), removes a deleted session and resubscribes when the
+  event stream fails.
+- The native host lists one row per session, preferring the receiver that can
+  create sessions, and the panel keeps the same destination when it re-registers
+  under a new receiver. Browser protocol stays 13.
+
+## 0.30.0 — Floating review dialog in OpenCode Desktop
+
+- `/annotate`, `/annotate-file`, `/annotate-pick` and `/annotate-selection` open the
+  desktop review in a floating dialog instead of a side-panel tab. `q` sends the
+  unsent notes and closes it (or just closes it when nothing is pending); Esc closes
+  it and keeps unsent notes. The dock button moves the review into a side-panel tab.
+
+## 0.29.2 — Seven TUI toolbar buttons
+
+- The TUI toolbar shows all seven presets like the desktop panel: ❓ what?, ✗ delete
+  and ⧉ copy join as buttons after a separator.
+
+## 0.29.1 — Toolbar names on hover
+
+- Toolbar buttons show only their glyph in both the TUI and the desktop panel.
+  Hovering a button names it and its key; the TUI draws that tip above the bar.
+
+## 0.29.0 — Emoji toolbars with key hints
+
+- Remove the local toolbar-image trial: the TUI toolbar always draws the emoji
+  buttons with their key hints, and `[ui] toolbar_image*` keys no longer exist.
+  Remove those keys from `tui.toml` before updating; the reviewer rejects them.
+- The desktop review panel shows each preset's key beside its glyph, as the
+  terminal toolbar does.
+
+## 0.28.0 — Review replies and documents in OpenCode Desktop
+
+- Review replies and local documents in OpenCode Desktop 2.5+: `/annotate`,
+  `/annotate-file`, `/annotate-pick` and `/annotate-selection` open a side-panel
+  tab drawn by OpenCode's Markdown renderer. Selected text and clicked Mermaid
+  targets take the reviewer's presets (looks good, comment, done, get, what?,
+  delete, copy), and **Send** delivers the same feedback text as the terminal
+  reviewer to the session the review was opened from. Closed tabs keep unsent
+  notes.
+- `annotate-tui --import <file> <notes.json>` stores notes by source range or
+  Mermaid target, and `annotate-tui --targets <file>` lists a document's Mermaid
+  targets as JSON.
+- Fix feedback headings such as `lines 4–1` for a note that ends in a
+  multi-byte character, for example Chinese text.
+- `/annotate-file` without a query lists files again on OpenCode 2.5, whose
+  file search returns nothing for an empty query.
+
+## 0.27.0 — Comment on every Mermaid node and statement
+
+- Comment on every node and every statement of a Mermaid diagram from the drawn
+  view. The renderer script reports where it draws each flowchart, sequence and
+  state element, so a click selects exactly that node, subgraph, link (labeled
+  or not, parallel links included), message, note or `loop`/`alt` header.
+- State diagrams gain state, transition and composite-state targets with
+  incoming, outgoing and enclosing-state context.
+- Every other statement is a source-line target: headers, notes, `style` and
+  `classDef` lines, class and ER diagram statements, Gantt tasks, timeline
+  periods and git graph commits. `D` lists the targets of any diagram, drawn or
+  not, and starts on the first node.
+- Clicking a Mermaid target raises the floating toolbar above it, as a text
+  selection does. Looks good, delete, what?, done and get now save with the
+  Mermaid target like comments, and their keys work on the target selected in
+  the `D` list.
+
+## 0.26.0 — Mermaid drawn as in OpenCode
+
+- Draw Mermaid flowcharts, sequence, state, Gantt, git graph and timeline
+  diagrams in the TUI with OpenCode's own terminal renderer (vendored from its
+  `packages/merman`, run with Node.js) in the host theme's diagram palette, so
+  they match the OpenCode conversation. Diagrams wider than the pane fall back
+  to the target outline.
+- Click a node, participant, labeled link or message in the drawing to comment
+  on it; notes highlight the drawn target. `D` lists every target under the
+  drawing and `Esc` hides the list.
+- Review nested Mermaid flowchart subgraphs, individual links in `&` groups, and
+  labeled open links. Node feedback includes incoming and outgoing links and
+  enclosing subgraphs; edge feedback includes shared subgraphs.
+- Show `<br>` line breaks in Mermaid labels as ` / ` in outlines and feedback.
+
+## 0.25.0 — Mermaid diagram review
+
+- Review Mermaid flowcharts and sequence diagrams as terminal outlines or in a
+  local browser preview. Targeted notes include the diagram number, node or
+  edge label, and source line.
+- Press `D` to choose a diagram target, `M` to toggle source, or `B` to open
+  the preview. Other Mermaid diagram types support source-line comments.
+
+- The Paseo plugin carries its registry listing: a description, icon,
+  screenshot, and English and Simplified Chinese overviews. A Git or registry
+  installation fetches the reviewer from the `@nxxxsooo/open-annotate` npm
+  version pinned in `paseo/package-lock.json`.
+
+## 0.24.0 — Cover the chat while reviewing in Paseo
+
+- In Paseo, choose **Cover** in Open Annotate’s settings to open the reviewer in
+  the conversation pane. The right-hand **Split** remains the default.
+
+## 0.23.0 — Paseo plugin and data paths
+
+- Configuration lives in `~/.config/open-annotate/` (`tui.toml`) and data in
+  `~/.local/share/open-annotate/` (TUI drafts, AGY inbox and log, session targets,
+  Chrome native host); on Windows, under `%APPDATA%` and `%LOCALAPPDATA%`. Before
+  starting this version, move `~/.config/opencode-annotate` and
+  `~/.local/share/opencode-annotate` to the new names; the old paths are no longer
+  read. OpenCode then re-registers the Chrome native host and active sessions; with
+  AGY alone, run `npm run install:bridge`. `PLANNOTATOR_TUI_CONFIG` and
+  `PLANNOTATOR_DATA_DIR` still override the locations. Runtime IDs are unchanged.
+- In Paseo 0.19+, review the latest reply or a local document in a split beside
+  the agent on desktop. Press `q` to send notes and return to the originating
+  agent, or `Ctrl+C` to return with the notes staged in its composer.
+
+## 0.22.2 — Comment box without key hints
+
+- The TUI comment box shows no key hints. Enter still saves, Ctrl+S saves and
+  sends, Esc cancels, and Shift+Enter, Alt+Enter, or Ctrl+J adds a new line.
+
+## 0.22.1 — First Open Annotate release on npm
+
+- `v0.22.0` was tagged but never reached npm. `0.22.1` is the first full
+  `@nxxxsooo/open-annotate` release and includes the rename, element picker
+  labels, and verified phrase pins described below.
+- Session discovery keeps the focused **New session** button in place when the
+  available workspaces haven't changed. Editing a note from another page waits
+  for its destination page to finish refreshing before opening the composer.
+
+## 0.22.0 — Open Annotate
+
+- Renamed the project to Open Annotate, the npm package to
+  `@nxxxsooo/open-annotate`, and the repository to `nxxxsooo/open-annotate`.
+  The website is [mjshao.fun/open-annotate](https://mjshao.fun/open-annotate/).
+- If you installed `@nxxxsooo/opencode-annotate`, replace the package value in
+  `opencode.json(c)` with `@nxxxsooo/open-annotate@latest`, keep your options,
+  and run `opencode plugin list`.
+- Runtime IDs, commands, binaries, and storage and configuration paths are unchanged.
+- **Pick element** shows the element it will capture. Hovering a decorative icon
+  inside a Settings button outlines the button and labels it `button "Settings"`;
+  the same identity appears in the composer and exported feedback.
+- Text notes place a numbered pin just after the annotated phrase. Click the pin
+  or use **Show on page** to highlight the phrase, including across line breaks.
+  If the page changes and the phrase can no longer be verified, an `≈` pin
+  marks its container when that container can still be located.
+
+## 0.21.1 — AGY review in Herdr.app
+
+- Open `/annotate` and local documents directly from AGY panes and sub-agents in Herdr.app. Annotate floats over an identified focused terminal or opens in the caller's or host's tab without taking focus.
+- End the turn with a visible reason when the reviewer cannot open. Successful and failed opens both avoid a model call.
+- Keep `/annotate` turns out of reply selection and route explicit Send back to the captured conversation. Browser protocol remains 11.
+
 ## 0.21.0 — Chrome companion setup and updates
 
 - When the Chrome companion is missing or disabled, web reviews from OpenCode

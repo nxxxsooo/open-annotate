@@ -1,14 +1,38 @@
 export const MAX_BYTES = 512 * 1024
 export const HOST = "fun.mjshao.annotate"
-// Bump when panel ↔ worker actions change. Chrome can keep an older worker running beside a newer panel.
-export const PROTOCOL = 11
+// Bump when panel ↔ worker actions or fields change. Chrome can keep an older worker beside a newer panel.
+export const PROTOCOL = 13
 const finiteFields = (value, keys) => value && keys.every(key => Number.isFinite(value[key]))
+function validateMermaid(target) {
+  const literal = (value, empty = false) => typeof value === "string" && (empty || !!value.trim()) &&
+    value.length <= 4000 && !/[\r\n]/.test(value)
+  if (!target || ![target.block, target.line].every(value => Number.isSafeInteger(value) && value > 0) ||
+      !(target.kind === "source" || (literal(target.label, true) && (
+        ["node", "subgraph"].includes(target.kind) && literal(target.id) ||
+        target.kind === "edge" && literal(target.from) && literal(target.to)
+      ))) || (target.context !== undefined && (
+        !["node", "edge"].includes(target.kind) || !Array.isArray(target.context) ||
+        target.context.length > 3 || !Array.from(target.context).every(line => literal(line))
+      ))) throw new Error("Invalid Mermaid target")
+}
+
+export function mermaidLabel({ kind, block, line, id, from, to, label }) {
+  const location = `source line ${line}`
+  if (kind === "source") return `Mermaid block ${block} · ${location}`
+  const identity = kind === "edge" ? `edge ${from} → ${to}` : `${kind} ${id}`
+  return `Mermaid block ${block} · ${identity}${label ? ` (“${label}”)` : ""} · ${location}`
+}
+
 export function validateAnchor(anchor) {
   if (typeof anchor?.quote !== "string" || anchor.quote.length > 4000 ||
       !["text", "element", "area"].includes(anchor.type) ||
       (anchor.type !== "area" && typeof anchor.selector !== "string")) throw new Error("Invalid annotation anchor")
   for (const key of ["prefix", "suffix", "styles", "accessibility", "element", "fullPath", "frame"]) {
     if (anchor[key] !== undefined && typeof anchor[key] !== "string") throw new Error("Invalid anchor field")
+  }
+  if (anchor.mermaid !== undefined) {
+    if (anchor.type !== "element") throw new Error("Invalid Mermaid anchor")
+    validateMermaid(anchor.mermaid)
   }
   if (anchor.type === "area" && (
     !finiteFields(anchor.rect, ["x", "y", "width", "height"]) || anchor.rect.width <= 0 || anchor.rect.height <= 0 ||
@@ -27,6 +51,8 @@ export function safeUrl(input) {
 }
 // Sites such as Feishu watermark titles with invisible format characters.
 export const pageTitle = input => String(input).replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 500) || "Page"
+// Receiver IDs change across restarts; a session keeps its identity.
+export const sameSession = (a, b) => !!a?.sessionID && a.sessionID === b?.sessionID && (a.provider || "opencode") === (b.provider || "opencode")
 export function validateReview(review) {
   if (!review || review.version !== 2 || "page" in review ||
       !Array.isArray(review.annotations) || !review.annotations.length || review.annotations.length > 200) throw new Error("Invalid review envelope")
@@ -67,6 +93,7 @@ export function markdown(review) {
     }
     const a = note.anchor
     lines.push(`### Annotation ${index + 1} (${note.kind})`, `Captured: ${note.createdAt}`)
+    if (a.mermaid) lines.push(mermaidLabel(a.mermaid), ...(a.mermaid.context ?? []))
     if (a.type === "area") {
       lines.push(`${areaLabel(a)} on ${note.page.title}`)
       if (a.selectors.length) lines.push("Selector hints:", ...a.selectors.map(selector => `- ${selector}`))

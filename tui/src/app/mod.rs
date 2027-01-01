@@ -8,6 +8,7 @@ mod feedback;
 mod file_search;
 mod header;
 pub(crate) mod host;
+mod import;
 mod input;
 pub(crate) mod input_source;
 mod menu;
@@ -34,7 +35,7 @@ use crate::config::{Prompts, UiConfig};
 use crate::delivery::{Clipboard, Delivery};
 use crate::doc::Document;
 use crate::keys::{Action, Keymap};
-use crate::layout::DocLayout;
+use crate::layout::{DiagramView, DocLayout};
 use crate::store::{Location, Store};
 use crate::tree::Tree;
 use crate::workspace_paths;
@@ -61,20 +62,22 @@ enum Tool {
     Get,
 }
 
-/// Toolbar items in display order: (glyph, label, key, tool). Only the first `BUTTONS` get a
-/// button, drawn as glyph plus key; the rest are keys named in the footer help, so the
-/// floating bar stays four small buttons.
+/// Toolbar items in display order: (glyph, name, key, tool). Every item is a button, drawn
+/// as the glyph alone; hovering one shows its name and key. A muted rule parts the four
+/// presets from what?, delete and copy.
 const TOOLBAR: [(&str, &str, Action, Tool); 7] = [
-    ("👍", "", Action::LooksGood, Tool::Mark(Kind::LooksGood)),
-    ("💬", "", Action::Comment, Tool::Mark(Kind::Comment)),
-    ("✅", "", Action::Done, Tool::Done),
-    ("👌", "", Action::Get, Tool::Get),
+    ("👍", "looks good", Action::LooksGood, Tool::Mark(Kind::LooksGood)),
+    ("💬", "comment", Action::Comment, Tool::Mark(Kind::Comment)),
+    ("✅", "done", Action::Done, Tool::Done),
+    ("👌", "get", Action::Get, Tool::Get),
     ("❓", "what?", Action::What, Tool::What),
     ("✗", "delete", Action::Delete, Tool::Mark(Kind::Delete)),
     ("⧉", "copy", Action::Copy, Tool::Copy),
 ];
-/// How many leading toolbar items are buttons.
-const BUTTONS: usize = 4;
+/// The toolbar item the separator is drawn before: ❓, the first of the second group.
+const SEPARATOR_BEFORE: usize = 4;
+/// The one-cell rule between the toolbar's two groups; it is not a button.
+const SEPARATOR: &str = "│";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
@@ -103,11 +106,12 @@ enum Focus {
     Rail,
 }
 
-/// Screen geometry captured during the last draw, for hit-testing input.
+/// Screen geometry captured during the last draw, for input handling.
 #[derive(Debug, Default, Clone)]
 struct Geometry {
     tree: Rect,
     doc: Rect,
+    compose: Rect,
     /// Each toolbar item's screen rect, including wrapped rows.
     toolbar: Option<[Rect; TOOLBAR.len()]>,
     /// Screen rects of the rail bubbles drawn last frame, with their annotation ids.
@@ -133,6 +137,7 @@ struct Pending {
     range: Range<usize>,
     /// Document (row, col) where the selection starts; anchors the toolbar and compose box.
     at: (usize, usize),
+    diagram: Option<crate::mermaid::Target>,
 }
 
 /// Everything about the open document; swapped wholesale when the tree switches files.
@@ -142,6 +147,7 @@ struct Open {
     doc: Document,
     layout: DocLayout,
     store: Store,
+    diagram_view: DiagramView,
 }
 
 impl Open {
@@ -154,7 +160,7 @@ impl Open {
             }
             _ => Store::transient(),
         };
-        Ok(Self { source, doc, layout, store })
+        Ok(Self { source, doc, layout, store, diagram_view: DiagramView::default() })
     }
 }
 
@@ -188,6 +194,7 @@ pub(crate) struct App {
     focus: Focus,
     scroll: usize,
     selected: usize,
+    diagram_target: Option<usize>,
     selection: Option<Selection>,
     pending: Option<Pending>,
     /// Keyboard cursor for visual selection, in document (row, col).
@@ -219,17 +226,16 @@ pub(crate) struct App {
     /// token. Feedback quotes rejoin them and carry no line labels.
     terminal_breaks: Option<Vec<usize>>,
     compose: Compose,
-    /// Whether the terminal reports Shift+Enter distinctly (kitty keyboard protocol).
-    pub(super) shift_enter: bool,
     pub(crate) keys: Keymap,
     /// `[ui]` from the config: the centered viewport and the document width.
     pub(crate) ui: UiConfig,
-    pub(crate) toolbar_images: Option<std::rc::Rc<crate::toolbar_images::ToolbarImages>>,
     /// `[prompts]` from the config: instructions added to sent feedback.
     pub(crate) prompts: Prompts,
     /// The last primary-button press, for double-click detection.
     last_click: Option<(std::time::Instant, u16, u16)>,
     geometry: Geometry,
+    /// Last mouse position, so a hovered toolbar button can show its name and key.
+    pointer: Option<(u16, u16)>,
     status: Option<String>,
     frame_ms: f64,
     frame_max_ms: f64,
@@ -298,14 +304,14 @@ impl App {
             message_session: None,
             terminal_breaks: None,
             compose: Compose::default(),
-            shift_enter: false,
             keys: Keymap::default(),
             ui: UiConfig::default(),
-            toolbar_images: None,
             prompts: Prompts::default(),
             last_click: None,
             geometry: Geometry::default(),
+            pointer: None,
             status: None,
+            diagram_target: None,
             frame_ms: 0.0,
             frame_max_ms: 0.0,
             clipboard: false,
@@ -476,6 +482,26 @@ impl App {
         Ok(())
     }
 
+    /// Annotate a Mermaid target: its source range and the anchor payload the export reads.
+    fn annotate_diagram(&mut self, target: &crate::mermaid::Target, kind: Kind, body: String) -> Result<()> {
+        self.open.store.add_diagram(&self.open.doc, target, kind, body)?;
+        self.mark_unsent();
+        self.sync_tree_counts();
+        Ok(())
+    }
+
+    /// Annotate what the toolbar is up for: a Mermaid target keeps its anchor, so the note
+    /// exports with the target's line and lights the drawn element.
+    fn annotate_pending(&mut self, pending: &Pending, kind: Kind, body: String) -> Result<()> {
+        let Some(target) = &pending.diagram else {
+            return self.annotate(pending.range.clone(), kind, body);
+        };
+        self.open.store.add_diagram(&self.open.doc, target, kind, body)?;
+        self.mark_unsent();
+        self.sync_tree_counts();
+        Ok(())
+    }
+
     /// Apply a toolbar action to the pending selection.
     fn act(&mut self, tool: Tool) -> Result<()> {
         let Some(pending) = self.pending.clone() else { return Ok(()) };
@@ -485,12 +511,12 @@ impl App {
                 self.compose = Compose::default();
             }
             Tool::Mark(kind @ (Kind::LooksGood | Kind::Delete)) => {
-                self.annotate(pending.range, kind, String::new())?;
+                self.annotate_pending(&pending, kind, String::new())?;
                 self.clear_selection();
                 self.status = Some(format!("{} saved", label(kind)));
             }
             Tool::What => {
-                self.annotate(pending.range, Kind::Comment, WHAT.to_owned())?;
+                self.annotate_pending(&pending, Kind::Comment, WHAT.to_owned())?;
                 self.clear_selection();
                 self.status = Some("what? saved".to_owned());
             }
@@ -505,7 +531,7 @@ impl App {
             }
             Tool::Done | Tool::Get => {
                 let body = if tool == Tool::Done { "done" } else { "get" };
-                self.annotate(pending.range, Kind::Comment, body.to_owned())?;
+                self.annotate_pending(&pending, Kind::Comment, body.to_owned())?;
                 self.clear_selection();
                 self.status = Some(format!("{body} saved"));
             }
@@ -536,6 +562,7 @@ impl App {
     fn clear_selection(&mut self) {
         self.selection = None;
         self.pending = None;
+        self.diagram_target = None;
     }
 
     /// A selection starting at `at`, held to the table cell there if there is one.
@@ -655,7 +682,8 @@ impl App {
         let path = path.clone();
         self.open.source = read_file(&path)?;
         self.open.doc = Document::parse(self.open.source.content.clone());
-        self.open.layout = DocLayout::build(&self.open.doc, self.open.layout.width);
+        self.open.layout =
+            DocLayout::with_view(&self.open.doc, self.open.layout.width, self.open.diagram_view);
         self.open.store =
             Store::load(&Location::for_file(&self.data_dir, &self.project, &path), &self.open.doc)?;
         self.refresh_review_counts();

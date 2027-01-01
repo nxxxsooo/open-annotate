@@ -12,6 +12,7 @@ use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
+use ratatui::layout::Position;
 
 use super::send::SendState;
 use super::{App, Mode};
@@ -285,7 +286,7 @@ fn folder(count: usize) -> PathBuf {
 }
 
 /// One frame at `width` × `height`, as one string per screen row.
-fn draw_sized(app: &mut App, width: u16, height: u16) -> Vec<String> {
+pub(super) fn draw_sized(app: &mut App, width: u16, height: u16) -> Vec<String> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
     terminal.draw(|frame| app.draw(frame)).expect("draw");
     let buffer = terminal.backend().buffer();
@@ -353,6 +354,30 @@ fn doc_width_caps_the_text_and_spare_columns_sit_before_the_rail() {
     app.ui.doc_width = 0;
     draw_sized(&mut app, 250, 20);
     assert_eq!(app.geometry.doc.width, 250 - 2 - 1 - 42, "zero takes every column the rail leaves");
+}
+
+#[test]
+fn the_rail_narrows_only_when_that_lets_a_diagram_draw() {
+    // Four participants draw 82 columns wide; a sequence diagram does not fold.
+    let participants = "  participant P0 as Service number 0\n  participant P1 as Service number 1\n  \
+        participant P2 as Service number 2\n  participant P3 as Service number 3\n";
+    let calls = "  P0->>P1: call\n  P1->>P2: call\n  P2->>P3: call\n";
+    let open = |markdown: String| {
+        let source = DocumentSource::new(markdown, "reply.md", true, Provenance::Stdin);
+        App::open(source, 120, Box::new(Discard)).expect("review")
+    };
+    let mut app = open(format!("```mermaid\nsequenceDiagram\n{participants}{calls}```\n"));
+    // At 120 columns the rail takes 36 and leaves 81; at its minimum of 28 the text gets 89.
+    let screen = draw_sized(&mut app, 120, 40).join("\n");
+    assert_eq!(app.geometry.doc.width, 89);
+    assert!(screen.contains("Service number 3") && !screen.contains("Mermaid 1 ·"), "{screen}");
+    // Too wide either way: the rail keeps its width.
+    draw_sized(&mut app, 100, 40);
+    assert_eq!(app.geometry.doc.width, 100 - 3 - 30);
+    // No diagram: the rail keeps its width.
+    let mut plain = open("Plain reply.\n".to_owned());
+    draw_sized(&mut plain, 120, 40);
+    assert_eq!(plain.geometry.doc.width, 81);
 }
 
 #[test]
@@ -491,6 +516,31 @@ fn key(code: KeyCode, modifiers: KeyModifiers) -> Event {
     Event::Key(KeyEvent::new(code, modifiers))
 }
 
+#[test]
+fn hovering_a_toolbar_button_names_it_and_its_key() {
+    let mut app = app(Box::new(Discard));
+    draw(&mut app);
+    app.handle_event(&click_at(5, 3)).expect("first click");
+    app.handle_event(&click_at(5, 3)).expect("second click");
+    let rows = draw(&mut app);
+    assert!(!rows.iter().any(|r| r.contains("looks good ·")), "no tip before hovering: {rows:?}");
+    let items = app.geometry.toolbar.expect("toolbar drawn");
+    for (index, tip) in
+        [(0, "looks good · a"), (2, "done · enter"), (3, "get · g"), (5, "delete · d"), (6, "copy · y")]
+    {
+        let item = items[index];
+        app.handle_event(&Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: item.x + 1,
+            row: item.y,
+            modifiers: KeyModifiers::NONE,
+        }))
+        .expect("hover");
+        let rows = draw(&mut app);
+        assert!(rows.iter().any(|r| r.contains(tip)), "missing {tip}: {rows:?}");
+    }
+}
+
 fn click_at(column: u16, row: u16) -> Event {
     Event::Mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
@@ -511,7 +561,7 @@ fn double_clicking_a_block_offers_the_toolbar_for_the_whole_block() {
     assert!(!rows.iter().any(|r| r.contains('👍')), "no toolbar after one click");
     app.handle_event(&click_at(col, row)).expect("second click");
     let rows = draw(&mut app);
-    assert!(rows.iter().any(|r| r.contains("(enter)")), "toolbar after a double-click: {rows:?}");
+    assert!(rows.iter().any(|r| r.contains("✅")), "toolbar after a double-click: {rows:?}");
     // The toolbar acts on the whole block: the 'a' key approves it.
     let placed_before = app.open.store.placed().len();
     app.handle_event(&key(KeyCode::Char('a'), KeyModifiers::NONE)).expect("approve");
@@ -521,244 +571,24 @@ fn double_clicking_a_block_offers_the_toolbar_for_the_whole_block() {
 }
 
 #[test]
-fn the_toolbar_is_icon_buttons_and_the_other_actions_stay_in_the_help() {
+fn the_toolbar_shows_all_seven_presets_and_the_footer_only_offers_dismiss() {
     let mut app = app(Box::new(Discard));
     draw(&mut app);
     app.handle_event(&click_at(5, 3)).expect("first click");
     app.handle_event(&click_at(5, 3)).expect("second click");
     let rows = draw(&mut app);
-    let bar = rows.iter().find(|r| r.contains("(enter)")).expect("toolbar");
-    for button in ["👍", "💬", "✅", "👌", "(a)", "(c)", "(g)"] {
+    let bar = rows.iter().find(|r| r.contains("👍")).expect("toolbar");
+    for button in ["💬", "✅", "👌", "❓", "✗", "⧉"] {
         assert!(bar.contains(button), "missing {button}: {bar:?}");
     }
-    assert!(!rows.iter().any(|r| r.contains('❓') || r.contains('⧉')), "no extra buttons: {rows:?}");
+    let (get, rule, what) =
+        (bar.find("👌").expect("get"), bar.find('│').expect("separator"), bar.find('❓').expect("what?"));
+    assert!(get < rule && rule < what, "a separator parts the two groups: {bar:?}");
+    assert!(!bar.contains('('), "buttons carry no key hints: {bar:?}");
     let footer = rows.last().expect("footer");
-    for hint in ["w what?", "d delete", "y copy", "esc dismiss"] {
-        assert!(footer.contains(hint), "help misses {hint}: {footer:?}");
-    }
-}
-
-fn image_app() -> App {
-    let mut app = app(Box::new(Discard));
-    app.toolbar_images = Some(std::rc::Rc::new(crate::toolbar_images::tests::Fixture::new().load()));
-    app
-}
-
-fn select_image_toolbar(app: &mut App, width: u16, height: u16) {
-    draw_sized(app, width, height);
-    app.select_quote_for_snapshot("first thing").expect("select");
-    draw_sized(app, width, height);
-}
-
-#[test]
-fn image_toolbar_every_artwork_cell_clicks_the_correct_existing_action() {
-    for index in 0..super::BUTTONS {
-        for row in 0..1 {
-            // Both image cells, the intervening space, and every key cell are clickable.
-            let button_width = if index == 2 { 10 } else { 6 };
-            for column in 0..button_width {
-                let mut app = image_app();
-                select_image_toolbar(&mut app, 110, 24);
-                let items = app.geometry.toolbar.expect("visible toolbar");
-                let item = items[index];
-                assert_eq!(item.height, 1);
-                click(&mut app, MouseEventKind::Down(MouseButton::Left), item.x + column, item.y + row);
-                match index {
-                    0 => {
-                        assert_eq!(app.open.store.placed()[0].annotation.anchor.kind(), Kind::LooksGood);
-                        assert!(app.pending.is_none());
-                    }
-                    1 => assert_eq!(app.mode, Mode::Compose),
-                    2 | 3 => {
-                        assert_eq!(
-                            app.open.store.placed()[0].annotation.body,
-                            if index == 2 { "done" } else { "get" }
-                        );
-                        assert!(app.pending.is_none());
-                    }
-                    _ => unreachable!(),
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn image_toolbar_wraps_and_short_or_narrow_frames_have_no_invisible_targets() {
-    let mut app = image_app();
-    select_image_toolbar(&mut app, 110, 24);
-    let wide = app.geometry.toolbar.expect("toolbar");
-    assert!(wide[..super::BUTTONS].iter().all(|r| r.y == wide[0].y && r.height == 1));
-    let total_width = wide[3].right() - wide[0].x + 2;
-    assert_eq!(total_width, 33, "one outer cell per side, one cell between buttons");
-    select_image_toolbar(&mut app, 25, 24);
-    let wrapped = app.geometry.toolbar.expect("wrapped");
-    assert!(wrapped[2].y > wrapped[0].y);
-    for width in [1, 5, 12, 20, 25, 50, 80, 110] {
-        for height in [1, 2, 3, 4, 6, 10, 24] {
-            draw_sized(&mut app, width, height);
-            app.select_quote_for_snapshot("first thing").expect("select");
-            let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
-            terminal.draw(|frame| app.draw(frame)).expect("draw");
-            let buffer = terminal.backend().buffer();
-            if let Some(items) = app.geometry.toolbar {
-                for (index, item) in items.iter().enumerate().filter(|(_, r)| !r.is_empty()) {
-                    assert!(index < super::BUTTONS, "key-only tools never become image targets");
-                    assert_eq!(item.intersection(buffer.area), *item);
-                    assert_eq!(item.intersection(app.geometry.doc), *item);
-                    assert_eq!(item.height, 1);
-                    for y in item.y..item.bottom() {
-                        for x in item.x..item.x + 2 {
-                            assert!(
-                                buffer[(x, y)].symbol().contains('\u{10eeee}'),
-                                "target must contain real image cells: {width}x{height} {item:?}"
-                            );
-                        }
-                    }
-                    assert!(
-                        buffer[(item.x + 3, item.y)].symbol().contains('('),
-                        "visible key beside each target"
-                    );
-                    let key_cell = &buffer[(item.x + 3, item.y)];
-                    let palette = crate::theme::palette();
-                    let accent = match index {
-                        0 | 2 => palette.looks_good,
-                        1 => palette.comment,
-                        3 => palette.accent,
-                        _ => unreachable!(),
-                    };
-                    assert_eq!(key_cell.fg, accent);
-                    assert!(key_cell.modifier.contains(ratatui::style::Modifier::BOLD));
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn image_toolbar_dismiss_compose_scroll_resize_and_reselect_clear_placements() {
-    let mut app = image_app();
-    let mut terminal = Terminal::new(TestBackend::new(110, 24)).expect("terminal");
-    let has_images = |terminal: &Terminal<TestBackend>| {
-        terminal.backend().buffer().content.iter().any(|cell| cell.symbol().contains('\u{10eeee}'))
-    };
-    for _ in 0..4 {
-        terminal.draw(|frame| app.draw(frame)).expect("layout");
-        app.select_quote_for_snapshot("first thing").expect("select");
-        terminal.draw(|frame| app.draw(frame)).expect("toolbar");
-        assert!(has_images(&terminal));
-        app.handle_event(&key(KeyCode::Esc, KeyModifiers::NONE)).expect("dismiss");
-        terminal.draw(|frame| app.draw(frame)).expect("dismissed");
-        assert!(!has_images(&terminal));
-        assert!(app.geometry.toolbar.is_none());
-
-        app.select_quote_for_snapshot("first thing").expect("reselect");
-        terminal.draw(|frame| app.draw(frame)).expect("toolbar");
-        app.handle_event(&key(KeyCode::Char('c'), KeyModifiers::NONE)).expect("compose");
-        terminal.draw(|frame| app.draw(frame)).expect("composer");
-        assert_eq!(app.mode, Mode::Compose);
-        assert!(!has_images(&terminal));
-        assert!(app.geometry.toolbar.is_none());
-        app.handle_event(&key(KeyCode::Esc, KeyModifiers::NONE)).expect("cancel");
-
-        app.select_quote_for_snapshot("first thing").expect("reselect");
-        terminal.draw(|frame| app.draw(frame)).expect("toolbar");
-        app.scroll = 1000;
-        terminal.draw(|frame| app.draw(frame)).expect("offscreen");
-        assert!(!has_images(&terminal));
-        assert!(app.geometry.toolbar.is_none());
-        app.scroll = 0;
-
-        app.handle_event(&Event::Resize(25, 10)).expect("resize event");
-        terminal.backend_mut().resize(25, 10);
-        terminal.resize(ratatui::layout::Rect::new(0, 0, 25, 10)).expect("resize");
-        terminal.draw(|frame| app.draw(frame)).expect("resized");
-        assert!(!has_images(&terminal), "resize clears selection and image placements");
-        assert!(app.geometry.toolbar.is_none());
-        terminal.backend_mut().resize(110, 24);
-        terminal.resize(ratatui::layout::Rect::new(0, 0, 110, 24)).expect("resize back");
-    }
-}
-
-#[test]
-fn kitty_backend_emits_cached_pixel_payload_and_owned_cleanup() {
-    use ratatui::backend::CrosstermBackend;
-    use ratatui::layout::Rect;
-    use ratatui::{TerminalOptions, Viewport};
-
-    let mut fixture = crate::toolbar_images::tests::Fixture::new();
-    fixture.ui.toolbar_image_cell_size = Some([19, 42]);
-    let mut app = app(Box::new(Discard));
-    app.toolbar_images = Some(std::rc::Rc::new(fixture.load()));
-    // Fixed viewport avoids any size or cursor-position query, including on CI.
-    let mut bytes = Vec::new();
-    let mut terminal = Terminal::with_options(
-        CrosstermBackend::new(&mut bytes),
-        TerminalOptions { viewport: Viewport::Fixed(Rect::new(0, 0, 110, 24)) },
-    )
-    .expect("terminal");
-    terminal.draw(|frame| app.draw(frame)).expect("layout");
-    for _ in 0..3 {
-        app.select_quote_for_snapshot("first thing").expect("select");
-        terminal.draw(|frame| app.draw(frame)).expect("show");
-        terminal.draw(|frame| app.draw(frame)).expect("unchanged");
-        app.handle_event(&key(KeyCode::Esc, KeyModifiers::NONE)).expect("dismiss");
-        terminal.draw(|frame| app.draw(frame)).expect("hide");
-    }
-    app.toolbar_images.as_ref().expect("images").cleanup(terminal.backend_mut()).expect("cleanup");
-    drop(terminal);
-    let output = String::from_utf8(bytes.clone()).expect("ANSI UTF-8");
-    assert_eq!(
-        output.matches("a=T,U=1,f=32").count(),
-        4,
-        "one upload per cached image, never per frame or reselect"
-    );
-    assert_eq!(output.matches("t=d,s=57,v=42").count(), 4, "one-row RGBA canvases");
-    let mut payloads = Vec::<String>::new();
-    let mut uploads = Vec::new();
-    let mut deletes = Vec::new();
-    for command in output.split("\x1b_G").skip(1) {
-        let command = command.split_once("\x1b\\").expect("terminated APC").0;
-        let (parameters, data) = command.split_once(';').expect("APC parameters");
-        let fields: Vec<_> = parameters.split(',').collect();
-        let id = || fields.iter().find_map(|field| field.strip_prefix("i=")).expect("image ID");
-        if parameters.contains("a=T") {
-            for placement in ["U=1", "c=3", "r=1"] {
-                assert!(fields.contains(&placement), "missing {placement} in {parameters}");
-            }
-            uploads.push(id().parse::<u32>().expect("numeric image ID"));
-            payloads.push(data.to_owned());
-        } else if parameters.starts_with("q=2,m=") {
-            payloads.last_mut().expect("continuation after upload").push_str(data);
-        } else if fields.contains(&"d=I") {
-            deletes.push(id().parse::<u32>().expect("numeric image ID"));
-        }
-    }
-    assert_eq!(uploads, deletes, "cleanup deletes the same four IDs used for placement");
-    assert!(uploads[0] != 0 && uploads.windows(2).all(|ids| ids[1] == ids[0] + 1));
-    assert_eq!(payloads.len(), 4);
-    for (index, payload) in payloads.iter().enumerate() {
-        let generated = image::RgbaImage::from_fn(12, 12, |x, y| {
-            image::Rgba([index as u8 * 50, x as u8 * 20, y as u8 * 20, 255])
-        });
-        let resized = image::DynamicImage::ImageRgba8(generated)
-            .resize(36, 36, image::imageops::FilterType::Lanczos3)
-            .to_rgba8();
-        let mut canvas = image::RgbaImage::new(57, 42);
-        image::imageops::overlay(&mut canvas, &resized, 10, 3);
-        assert_eq!(
-            *payload,
-            crate::base64::encode(canvas.as_raw()),
-            "terminal receives artwork resized to 85% of row height, centered on a transparent canvas"
-        );
-    }
-    assert!(output.contains('\u{10eeee}'), "Kitty Unicode placements in real backend output");
-    assert_eq!(output.matches("a=d,d=I,i=").count(), 4);
-    assert!(!output.contains("\x1b[6n") && !output.contains("\x1b[16t"), "no terminal queries");
-    // Optional headless evidence artifact for manual inspection. Generated gradient PNGs
-    // only; normal tests do not create a persistent capture.
-    if let Some(path) = std::env::var_os("ANNOTATE_TEST_KITTY_CAPTURE") {
-        std::fs::write(path, &bytes).expect("write requested ANSI capture");
+    assert!(footer.contains("esc dismiss"), "help misses dismiss: {footer:?}");
+    for gone in ["what?", "delete", "copy"] {
+        assert!(!footer.contains(gone), "footer still names {gone}: {footer:?}");
     }
 }
 
@@ -791,7 +621,7 @@ fn copying_is_an_explicit_pending_action_that_keeps_the_selection() {
     app.handle_event(&click_at(col, row)).expect("first click");
     app.handle_event(&click_at(col, row)).expect("second click");
     let rows = draw(&mut app);
-    assert!(rows.iter().any(|r| r.contains("y copy")), "the help names copy: {rows:?}");
+    assert!(rows.iter().any(|r| r.contains('⧉')), "the toolbar carries copy: {rows:?}");
     assert_eq!(app.status, None, "selecting alone copies nothing");
     let placed_before = app.open.store.placed().len();
     app.handle_event(&key(KeyCode::Char('y'), KeyModifiers::NONE)).expect("copy");
@@ -799,6 +629,30 @@ fn copying_is_an_explicit_pending_action_that_keeps_the_selection() {
     assert_eq!(app.status.as_deref(), Some("clipboard unavailable"));
     assert!(app.pending.is_some(), "the selection stays for annotating");
     assert_eq!(app.open.store.placed().len(), placed_before, "copying saves no annotation");
+}
+
+#[test]
+fn the_delete_and_copy_buttons_act_like_their_keys() {
+    let mut app = app(Box::new(Discard));
+    draw(&mut app);
+    app.handle_event(&click_at(5, 3)).expect("first click");
+    app.handle_event(&click_at(5, 3)).expect("second click");
+    draw(&mut app);
+    let delete = app.geometry.toolbar.expect("toolbar drawn")[5];
+    app.handle_event(&click_at(delete.x, delete.y)).expect("delete button");
+    assert_eq!(app.status.as_deref(), Some("delete this saved"));
+    assert!(app.pending.is_none(), "the delete button closes the toolbar");
+    assert_eq!(app.open.store.placed().last().expect("saved note").kind(), Kind::Delete);
+
+    app.handle_event(&click_at(5, 3)).expect("first click");
+    app.handle_event(&click_at(5, 3)).expect("second click");
+    draw(&mut app);
+    let copy = app.geometry.toolbar.expect("toolbar drawn")[6];
+    let placed_before = app.open.store.placed().len();
+    app.handle_event(&click_at(copy.x, copy.y)).expect("copy button");
+    assert_eq!(app.status.as_deref(), Some("clipboard unavailable"));
+    assert!(app.pending.is_some(), "copy leaves the selection for annotating");
+    assert_eq!(app.open.store.placed().len(), placed_before, "copy saves no annotation");
 }
 
 #[test]
@@ -856,10 +710,66 @@ fn a_comment_can_span_lines_and_enter_saves_it() {
     let rows = draw(&mut app);
     assert!(rows.iter().any(|r| r.contains("first line")), "compose shows line one: {rows:?}");
     assert!(rows.iter().any(|r| r.contains("second")), "compose shows line two");
-    assert!(rows.iter().any(|r| r.contains("alt+enter new line")), "hint shows the fallback key");
     app.handle_event(&key(KeyCode::Enter, KeyModifiers::NONE)).expect("save");
     let placed = app.open.store.placed();
     assert_eq!(placed.last().expect("annotation").annotation.body, "first line\nsecond\nthird");
+}
+
+#[test]
+fn the_compose_border_carries_no_hints_at_any_width() {
+    let mut app = app(Box::new(Discard));
+    for cols in [90, 40, 14, 8] {
+        app.mode = Mode::Compose;
+        let mut terminal = Terminal::new(TestBackend::new(cols, 16)).expect("terminal");
+        terminal.draw(|frame| app.draw(frame)).expect("draw");
+        let inner = app.geometry.compose;
+        let buffer = terminal.backend().buffer();
+        let hint = |y| {
+            (0..cols)
+                .filter_map(|x| buffer.cell((x, y)))
+                .map(ratatui::buffer::Cell::symbol)
+                .collect::<String>()
+                .split(['╭', '╰'])
+                .nth(1)
+                .expect("left corner")
+                .split(['╮', '╯'])
+                .next()
+                .expect("border contents")
+                .trim_matches(['─', ' '])
+                .to_owned()
+        };
+        assert_eq!(hint(inner.y - 1), "", "{cols} columns, top");
+        assert_eq!(hint(inner.bottom()), "", "{cols} columns, bottom");
+    }
+}
+
+#[test]
+fn compose_places_the_terminal_cursor_at_the_display_cell() {
+    let mut app = app(Box::new(Discard));
+    for (cols, text, row, col) in [
+        (90, "是不是失败了没看到", 0, 18),
+        (90, "a中文b", 0, 6),
+        (90, "a👩‍💻🇨🇳中!", 0, 8),
+        (26, "1234567890123456789012中a👩‍💻", 1, 5),
+    ] {
+        app.mode = Mode::Compose;
+        app.compose = super::compose::Compose::with_text(text);
+        let mut terminal = Terminal::new(TestBackend::new(cols, 16)).expect("terminal");
+        terminal.draw(|frame| app.draw(frame)).expect("draw");
+        let inner = app.geometry.compose;
+        let cell = Position::new(inner.x + col, inner.y + row);
+        assert_eq!(terminal.get_cursor_position().expect("cursor"), cell, "{text:?}");
+        assert_eq!(terminal.backend().buffer()[cell].symbol(), " ", "caret is immediately after text");
+        if row > 0 {
+            assert_eq!(terminal.backend().buffer()[(inner.x, inner.y + 1)].symbol(), "中");
+            app.handle_event(&key(KeyCode::Up, KeyModifiers::NONE)).expect("up");
+            terminal.draw(|frame| app.draw(frame)).expect("draw");
+            assert_eq!(
+                terminal.get_cursor_position().expect("cursor"),
+                Position::new(app.geometry.compose.x + 5, app.geometry.compose.y),
+            );
+        }
+    }
 }
 
 #[test]
@@ -1074,10 +984,359 @@ fn recorded_message_app() -> (App, super::review_test_support::RecordingDelivery
     (app, delivery)
 }
 
-fn keys(app: &mut App, codes: &[KeyCode]) {
+pub(super) fn keys(app: &mut App, codes: &[KeyCode]) {
     for code in codes {
         app.handle_event(&Event::Key(KeyEvent::from(*code))).expect("key");
     }
+}
+
+#[test]
+fn mermaid_outline_selection_and_raw_toggle_keep_numbered_source_feedback() {
+    let markdown = "# Reply\n\n```mermaid\nflowchart LR\n  A[API] -->|Read| B[Store]\n```\n\n\
+        ```mermaid\nsequenceDiagram\n  participant API as Public API\n  API->>DB: fetch\n  DB-->>API: reply\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "reply.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    let screen = draw_sized(&mut app, 120, 25).join("\n");
+    assert!(screen.contains("│ API ├─── Read ───▶│ Store │") && screen.contains("Public API"), "{screen}");
+    assert!(screen.contains("├──── fetch ──────►") && !screen.contains("Mermaid 1 ·"), "{screen}");
+    assert!(!screen.contains("A → B: Read") && !screen.contains("-->|"));
+    assert!(screen.contains("B open in browser"));
+    keys(&mut app, &[KeyCode::Down, KeyCode::Char('D')]);
+    let listed = draw_sized(&mut app, 120, 40).join("\n");
+    assert!(listed.contains("A → B: Read") && listed.contains("│ API ├"), "{listed}");
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Up]);
+    assert!(!draw_sized(&mut app, 120, 25).join("\n").contains("A → B: Read"));
+
+    keys(
+        &mut app,
+        &[KeyCode::Down, KeyCode::Char('D'), KeyCode::Char('c'), KeyCode::Char('N'), KeyCode::Enter],
+    );
+    keys(
+        &mut app,
+        &[KeyCode::Char('D'), KeyCode::Down, KeyCode::Char('c'), KeyCode::Char('E'), KeyCode::Enter],
+    );
+    let feedback = app.feedback();
+    assert!(feedback.contains("## Annotation 1 (line 5)\nMermaid block 1 · node A (“API”) · source line 5"));
+    assert!(
+        feedback.contains("## Annotation 2 (line 5)\nMermaid block 1 · edge A → B (“Read”) · source line 5")
+    );
+    app.handle_event(&key(KeyCode::Char('M'), KeyModifiers::SHIFT)).expect("toggle source");
+    let raw = draw_sized(&mut app, 120, 25).join("\n");
+    assert!(raw.contains("A[API] -->|Read| B[Store]"));
+    assert_eq!(feedback, app.feedback());
+}
+
+#[test]
+fn clicking_drawn_nodes_links_and_messages_comments_on_those_targets() {
+    let markdown = "```mermaid\nflowchart LR\n  A[API] -->|Read| B[Store]\n  B --> C[Cache]\n```\n\n\
+        ```mermaid\nsequenceDiagram\n  participant API as Public API\n  API->>DB: fetch\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "reply.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    let comment = |app: &mut App, needle: &str, text: char| {
+        draw_sized(app, 120, 30);
+        let (x, y) = screen_position(app, needle);
+        click(app, MouseEventKind::Down(MouseButton::Left), x, y);
+        click(app, MouseEventKind::Up(MouseButton::Left), x, y);
+        keys(app, &[KeyCode::Char('c'), KeyCode::Char(text), KeyCode::Enter]);
+    };
+    comment(&mut app, "Store", 'S');
+    comment(&mut app, "Read", 'R');
+    comment(&mut app, "fetch", 'F');
+    comment(&mut app, "Public API", 'P');
+    let feedback = app.feedback();
+    for expected in [
+        "Mermaid block 1 · node B (“Store”) · source line 3",
+        "Mermaid block 1 · edge A → B (“Read”) · source line 3",
+        "Mermaid block 2 · edge API → DB (“fetch”) · source line 10",
+        "Mermaid block 2 · node API (“Public API”) · source line 9",
+    ] {
+        assert!(feedback.contains(expected), "{expected}\n{feedback}");
+    }
+    assert!(!feedback.contains("node C") && !feedback.contains("node A "), "{feedback}");
+
+    keys(&mut app, &[KeyCode::Esc]);
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("terminal");
+    terminal.draw(|frame| app.draw(frame)).expect("draw");
+    for (needle, marked) in [("Store", true), ("Cache", false)] {
+        let at = screen_position(&app, needle);
+        let cell = terminal.backend().buffer().cell(at).expect("node");
+        assert_eq!(cell.bg == crate::theme::palette().comment_bg, marked, "{needle}");
+    }
+}
+
+#[test]
+fn target_list_reaches_every_line_of_state_and_class_diagrams() {
+    let markdown = "```mermaid\nstateDiagram-v2\n  [*] --> Idle\n  Idle --> Running: go\n  note right of Idle: waiting\n```\n\n\
+        ```mermaid\nclassDiagram\n  class Animal {\n    +String name\n  }\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "diagrams.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    draw_sized(&mut app, 120, 40);
+    keys(&mut app, &[KeyCode::Char('D')]);
+    let listed = draw_sized(&mut app, 120, 60).join("\n");
+    assert!(listed.contains("[*] → Idle") && listed.contains("note right of Idle: waiting"), "{listed}");
+    let down = [KeyCode::Down; 4];
+    keys(&mut app, &down);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 6 · source line 5 · "), "{status}");
+    keys(&mut app, &[KeyCode::Char('c'), KeyCode::Char('W'), KeyCode::Enter, KeyCode::Esc, KeyCode::Down]);
+    keys(
+        &mut app,
+        &[KeyCode::Char('D'), KeyCode::Down, KeyCode::Char('c'), KeyCode::Char('C'), KeyCode::Enter],
+    );
+    let feedback = app.feedback();
+    assert!(
+        feedback
+            .contains("Mermaid block 1 · source line 5\nComment on: \"note right of Idle: waiting\"\n> W"),
+        "{feedback}"
+    );
+    assert!(
+        feedback.contains("Mermaid block 2 · source line 10\nComment on: \"class Animal {\"\n> C"),
+        "{feedback}"
+    );
+}
+
+#[test]
+fn the_target_list_starts_on_the_first_structured_target_and_keeps_source_nesting() {
+    let markdown = "```mermaid\nflowchart LR\n  A[API] --> B\n```\n\n\
+        ```mermaid\nclassDiagram\n  class Animal {\n    +String name\n  }\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "diagrams.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    draw_sized(&mut app, 120, 40);
+    keys(&mut app, &[KeyCode::Char('D')]);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 2 · node A "), "{status}");
+    keys(&mut app, &[KeyCode::Up]);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 1 · source line 2 · "), "{status}");
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Down, KeyCode::Char('D')]);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 1 · source line 7 · "), "{status}");
+    let screen = draw_sized(&mut app, 120, 40);
+    let column = |needle: &str| screen.iter().find_map(|row| row.find(needle)).expect(needle);
+    assert!(column("+String name") > column("class Animal {"), "{screen:#?}");
+}
+
+#[test]
+fn clicking_unlabelled_links_and_notes_comments_on_those_targets() {
+    let markdown = "```mermaid\nflowchart LR\n  A[API] --> B[Store]\n```\n\n\
+        ```mermaid\nsequenceDiagram\n  participant API\n  API->>DB: fetch\n  Note over API,DB: ping\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "reply.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    let comment = |app: &mut App, needle: &str, text: char| {
+        draw_sized(app, 120, 30);
+        let (x, y) = screen_position(app, needle);
+        click(app, MouseEventKind::Down(MouseButton::Left), x, y);
+        click(app, MouseEventKind::Up(MouseButton::Left), x, y);
+        keys(app, &[KeyCode::Char('c'), KeyCode::Char(text), KeyCode::Enter]);
+    };
+    comment(&mut app, "▶", 'L');
+    comment(&mut app, "ping", 'N');
+    let feedback = app.feedback();
+    assert!(
+        feedback.contains("Mermaid block 1 · edge A → B · source line 3\nComment on: \"--> B[Store]\"\n> L"),
+        "{feedback}"
+    );
+    assert!(
+        feedback.contains("Mermaid block 2 · source line 10\nComment on: \"Note over API,DB: ping\"\n> N"),
+        "{feedback}"
+    );
+    assert!(!feedback.contains("node "), "{feedback}");
+
+    keys(&mut app, &[KeyCode::Esc]);
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("terminal");
+    terminal.draw(|frame| app.draw(frame)).expect("draw");
+    for (needle, marked) in [("ping", true), ("fetch", false), ("Store", false)] {
+        let at = screen_position(&app, needle);
+        let cell = terminal.backend().buffer().cell(at).expect("drawn");
+        assert_eq!(cell.bg == crate::theme::palette().comment_bg, marked, "{needle}");
+    }
+}
+
+const TOOLBAR_DIAGRAMS: &str = "# Reply\n\nIntro paragraph\n\n```mermaid\nflowchart LR\n  A[API] --> B[Store]\n```\n\n\
+    ```mermaid\nclassDiagram\n  class Animal {\n    +String name\n  }\n```\n";
+
+fn toolbar_diagram_app() -> App {
+    let source = DocumentSource::new(TOOLBAR_DIAGRAMS.to_owned(), "reply.md", true, Provenance::Stdin);
+    App::open(source, 120, Box::new(Discard)).expect("review")
+}
+
+/// Click a drawn element and redraw, so the toolbar it raised has its hit boxes.
+fn click_drawn(app: &mut App, needle: &str) -> Vec<String> {
+    draw_sized(app, 120, 40);
+    let (x, y) = screen_position(app, needle);
+    click(app, MouseEventKind::Down(MouseButton::Left), x, y);
+    click(app, MouseEventKind::Up(MouseButton::Left), x, y);
+    draw_sized(app, 120, 40)
+}
+
+fn click_toolbar_button(app: &mut App, button: usize) {
+    let item = app.geometry.toolbar.expect("toolbar is up")[button];
+    click(app, MouseEventKind::Down(MouseButton::Left), item.x, item.y);
+}
+
+fn pending_identity(app: &App) -> Option<String> {
+    app.pending.as_ref()?.diagram.as_ref().map(crate::mermaid::Target::identity)
+}
+
+#[test]
+fn clicking_a_drawn_node_raises_the_toolbar_above_its_top_row() {
+    let mut app = toolbar_diagram_app();
+    let rows = click_drawn(&mut app, "Store");
+    assert_eq!(pending_identity(&app).as_deref(), Some("node B"));
+    assert!(rows.iter().any(|row| row.contains("👍") && row.contains("💬")), "{rows:#?}");
+    let (_, y) = screen_position(&app, "Store");
+    let at = app.pending.as_ref().expect("pending").at;
+    // The label sits one row below the box's top border, where the toolbar's anchor is.
+    assert_eq!(at.0 + 1, usize::from(y - app.geometry.doc.y) + app.scroll);
+    let toolbar = app.geometry.toolbar.expect("toolbar")[0];
+    assert_eq!(toolbar.y + 1, app.geometry.doc.y + (at.0 - app.scroll) as u16);
+    let status = app.status.clone().expect("status");
+    assert!(status.starts_with("Mermaid target 4 · node B · "), "{status}");
+}
+
+#[test]
+fn the_toolbar_buttons_and_keys_save_notes_anchored_to_the_clicked_target() {
+    let mut app = toolbar_diagram_app();
+    click_drawn(&mut app, "Store");
+    click_toolbar_button(&mut app, 1);
+    keys(&mut app, &[KeyCode::Char('C'), KeyCode::Enter]);
+    assert!(app.pending.is_none());
+    assert!(app.feedback().contains(
+        "Mermaid block 1 · node B (“Store”) · source line 7\nIncoming: A\nComment on: \"B[Store]\"\n> C"
+    ));
+
+    click_drawn(&mut app, "API");
+    click_toolbar_button(&mut app, 0);
+    click_drawn(&mut app, "▶");
+    keys(&mut app, &[KeyCode::Char('w')]);
+    click_drawn(&mut app, "Store");
+    keys(&mut app, &[KeyCode::Char('d')]);
+    let feedback = app.feedback();
+    for expected in [
+        "Mermaid block 1 · node A (“API”) · source line 7\nOutgoing: B\nLooks good: \"A[API]\"",
+        "Mermaid block 1 · edge A → B · source line 7\nComment on: \"--> B[Store]\"\n> what?",
+        "Mermaid block 1 · node B (“Store”) · source line 7\nIncoming: A\nRemove this:\n```\nB[Store]\n```",
+    ] {
+        assert!(feedback.contains(expected), "{expected}\n{feedback}");
+    }
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("terminal");
+    terminal.draw(|frame| app.draw(frame)).expect("draw");
+    let at = screen_position(&app, "API");
+    let cell = terminal.backend().buffer().cell(at).expect("node");
+    assert_eq!(cell.bg, crate::theme::palette().approve_bg, "the approved node is lit");
+}
+
+#[test]
+fn arrow_keys_move_the_toolbar_with_the_target_and_escape_clears_both() {
+    let mut app = toolbar_diagram_app();
+    click_drawn(&mut app, "API");
+    assert_eq!(pending_identity(&app).as_deref(), Some("node A"));
+    keys(&mut app, &[KeyCode::Down]);
+    assert_eq!(pending_identity(&app).as_deref(), Some("edge A → B"));
+    assert_eq!(app.diagram_target, Some(2));
+    let rows = draw_sized(&mut app, 120, 40);
+    assert!(rows.iter().any(|row| row.contains("👍")), "the toolbar follows: {rows:#?}");
+    keys(&mut app, &[KeyCode::Up, KeyCode::Up]);
+    assert_eq!(pending_identity(&app).as_deref(), Some("source"));
+    keys(&mut app, &[KeyCode::Esc]);
+    assert!(app.pending.is_none() && app.diagram_target.is_none());
+    let rows = draw_sized(&mut app, 120, 40);
+    assert!(!rows.iter().any(|row| row.contains("👍")), "{rows:#?}");
+}
+
+#[test]
+fn moving_the_target_list_by_keyboard_shows_no_toolbar_but_its_keys_act() {
+    let mut app = toolbar_diagram_app();
+    keys(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Char('D')]);
+    for step in [None, Some(KeyCode::Down), Some(KeyCode::Up), Some(KeyCode::Down)] {
+        if let Some(code) = step {
+            keys(&mut app, &[code]);
+        }
+        let rows = draw_sized(&mut app, 120, 40);
+        assert!(app.pending.is_none());
+        assert!(!rows.iter().any(|row| row.contains("👍")), "{rows:#?}");
+    }
+    assert_eq!(app.diagram_target, Some(2));
+    keys(&mut app, &[KeyCode::Up, KeyCode::Char('a')]);
+    assert!(app.open.store.placed().iter().all(|p| p.kind() == Kind::LooksGood));
+    let feedback = app.feedback();
+    assert!(
+        feedback.contains(
+            "Mermaid block 1 · node A (“API”) · source line 7\nOutgoing: B\nLooks good: \"A[API]\""
+        ),
+        "{feedback}"
+    );
+    // Copy keeps the list free of a toolbar too.
+    keys(&mut app, &[KeyCode::Char('D'), KeyCode::Char('y')]);
+    assert!(app.pending.is_none());
+}
+
+#[test]
+fn clicking_a_source_row_in_the_target_list_raises_the_toolbar_there() {
+    let mut app = toolbar_diagram_app();
+    keys(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Char('D')]);
+    draw_sized(&mut app, 120, 50);
+    let (x, y) = screen_position(&app, "+String name");
+    click(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+    click(&mut app, MouseEventKind::Up(MouseButton::Left), x, y);
+    let rows = draw_sized(&mut app, 120, 50);
+    assert_eq!(pending_identity(&app).as_deref(), Some("source"));
+    assert_eq!(app.pending.as_ref().expect("pending").at.0, usize::from(y - app.geometry.doc.y) + app.scroll);
+    assert!(rows.iter().any(|row| row.contains("👍")), "{rows:#?}");
+    click_toolbar_button(&mut app, 1);
+    keys(&mut app, &[KeyCode::Char('S'), KeyCode::Enter]);
+    let feedback = app.feedback();
+    assert!(
+        feedback.contains("Mermaid block 2 · source line 13\nComment on: \"+String name\"\n> S"),
+        "{feedback}"
+    );
+}
+
+#[test]
+fn mermaid_subgraph_and_individual_fanout_edges_export_their_identity() {
+    let markdown = "```mermaid\nflowchart LR\nsubgraph backend [Backend]\n  A[API] & B -->|Read| C & D\nend\nBroken -->\n```\n";
+    let source = DocumentSource::new(markdown.to_owned(), "flow.md", true, Provenance::Stdin);
+    let mut app = App::open(source, 120, Box::new(Discard)).expect("review");
+    draw_sized(&mut app, 120, 25);
+    keys(&mut app, &[KeyCode::Char('D'), KeyCode::Char('c'), KeyCode::Char('G'), KeyCode::Enter]);
+    keys(
+        &mut app,
+        &[KeyCode::Char('D'), KeyCode::Down, KeyCode::Char('c'), KeyCode::Char('N'), KeyCode::Enter],
+    );
+    keys(
+        &mut app,
+        &[
+            KeyCode::Char('D'),
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Char('c'),
+            KeyCode::Char('E'),
+            KeyCode::Enter,
+        ],
+    );
+    let feedback = app.feedback();
+    assert!(feedback.contains("Mermaid block 1 · subgraph backend (“Backend”) · source line 3\nComment on: \"subgraph backend [Backend]\"\n> G"));
+    assert!(feedback.contains("Mermaid block 1 · node A (“API”) · source line 4\nSubgraph: backend\nOutgoing: C (“Read”), D (“Read”)\n"));
+    assert!(feedback.contains("Mermaid block 1 · edge A → D (“Read”) · source line 4\nSubgraph: backend\nComment on: \"A[API] & B -->|Read| C & D\"\n> E"));
+    assert!(!feedback.contains("Mermaid block 1 · edge A → C"));
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 25)).expect("terminal");
+    terminal.draw(|frame| app.draw(frame)).expect("draw");
+    for (edge, marked) in [("A → C:", false), ("A → D:", true)] {
+        let at = screen_position(&app, edge);
+        let cell = terminal.backend().buffer().cell(at).expect("edge");
+        assert_eq!(cell.bg == crate::theme::palette().comment_bg, marked, "{edge}");
+    }
+
+    keys(&mut app, &[KeyCode::Char('M')]);
+    draw_sized(&mut app, 120, 25);
+    let (x, y) = screen_position(&app, "Broken -->");
+    click(&mut app, MouseEventKind::Down(MouseButton::Left), x, y);
+    click(&mut app, MouseEventKind::Drag(MouseButton::Left), x + 9, y);
+    click(&mut app, MouseEventKind::Up(MouseButton::Left), x + 9, y);
+    keys(&mut app, &[KeyCode::Char('c'), KeyCode::Char('S'), KeyCode::Enter]);
+    assert!(app.feedback().contains("## Annotation 4 (line 6)\nComment on: \"Broken -->\"\n> S"));
 }
 
 /// Annotate the newest reply, then open the middle one from the picker.

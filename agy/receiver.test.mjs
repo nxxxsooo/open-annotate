@@ -37,7 +37,7 @@ async function makeFixture(t) {
 }
 
 test("createAgyReceiver registers target as provider: agy and enqueues to inbox", async t => {
-  const { targetDir, inboxDir } = await makeFixture(t)
+  const { root, targetDir, inboxDir } = await makeFixture(t)
   const conversationId = "conv-abc-123"
 
   const receiver = await createAgyReceiver({
@@ -46,6 +46,7 @@ test("createAgyReceiver registers target as provider: agy and enqueues to inbox"
     directory: "/workspace/my-app",
     root: targetDir,
     inboxRoot: inboxDir,
+    annotationsRoot: path.join(root, "annotations"),
   })
   t.after(() => receiver.close())
 
@@ -70,4 +71,23 @@ test("createAgyReceiver registers target as provider: agy and enqueues to inbox"
   assert.equal(pending.length, 1)
   assert.equal(pending[0].batchID, batchID)
   assert.ok(pending[0].markdown.includes("Improve spacing on the header"))
+})
+
+test("AGY target reports the conversation title AGY writes after registration", async (t) => {
+  const { root, targetDir, inboxDir } = await makeFixture(t)
+  const annotationsRoot = path.join(root, "annotations")
+  await mkdir(annotationsRoot)
+  const receiver = await createAgyReceiver({
+    conversationId: "conv-late-title",
+    directory: "/workspace/prep-run",
+    root: targetDir,
+    inboxRoot: inboxDir,
+    annotationsRoot,
+  })
+  t.after(() => receiver.close())
+  const info = () => request(receiver.target.socket, { action: "info", targetID: receiver.target.id })
+  assert.equal((await info()).target.title, "prep-run")
+  await writeFile(path.join(annotationsRoot, "conv-late-title.pbtxt"), 'title:"1211｜Doc｜facts.md titles"')
+  assert.equal((await info()).target.title, "1211｜Doc｜facts.md titles")
+  assert.equal(await getAgySessionTitle("conv-late-title", "x", annotationsRoot), "1211｜Doc｜facts.md titles")
 })

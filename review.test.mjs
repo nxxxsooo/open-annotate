@@ -820,7 +820,7 @@ for (const eligible of [true, false]) {
     const sessionDir = await documentFolder(t)
     const h = await harness(t, { sessionDir })
     h.ctx.client.file = { async find({ query }) {
-      assert.equal(query, "")
+      assert.ok([".md", ".json", ".yaml", ".toml", ".txt", "."].includes(query))
       return { location: { directory: sessionDir }, data: [{ type: "file", path: eligible ? "notes.md" : ".env.json" }] }
     } }
     let selections = 0

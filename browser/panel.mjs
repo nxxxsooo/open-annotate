@@ -1,4 +1,4 @@
-import { PROTOCOL, areaLabel, markdown, validateReview } from "./protocol.mjs"
+import { PROTOCOL, areaLabel, markdown, mermaidLabel, sameSession, validateReview } from "./protocol.mjs"
 import { panelPolling, panelWindowID } from "./env.mjs"
 
 const $ = id => document.getElementById(id)
@@ -11,9 +11,9 @@ const windowID = panelWindowID()
 let state, model, destination, available, targets = [], workspaces = [], disconnected = false, connectionError = "", connectionLoading = true
 // Safari has no reachable bridge, so the panel offers copy instead of session delivery.
 let deliverySupported = true
-let refreshID = 0, connectionRevision = 0, connectionRefresh, connectionRefreshRevision, connectionTimer, scheduledRefresh
+let refreshID = 0, latestRefresh, connectionRevision = 0, connectionRefresh, connectionRefreshRevision, connectionTimer, scheduledRefresh
 let pendingAction, pendingFocus, undoRecord, clearBatchID, selectedNoteID, noteRenderKey, notice, outdated = false
-let areaViewKey
+let areaViewKey, workspaceRowsKey
 let updateVersion, autoUpdating = false
 let sessionSort = localStorage.getItem("sessionSort") || "updated", showAllSessions = false
 
@@ -95,7 +95,11 @@ function dirty(m = model) {
 }
 const validDraft = () => !!model?.value?.comment.trim() && dirty()
 const anchorIdentity = anchor => anchor ? JSON.stringify([anchor.frame, anchor.type, anchor.type === "area" ? anchor.rect : anchor.selector, anchor.quote, anchor.prefix, anchor.suffix]) : ""
-const targetLabel = anchor => anchor.type === "area" ? `${areaLabel(anchor)}${anchor.quote ? `: ${anchor.quote}` : ""}` : anchor.quote
+function targetLabel(anchor) {
+  if (anchor.mermaid) return mermaidLabel(anchor.mermaid)
+  if (anchor.type === "area") return `${areaLabel(anchor)}${anchor.quote ? `: ${anchor.quote}` : ""}`
+  return anchor.quote
+}
 function areaDraft() {
   const value = model?.value
   if (value?.anchor.type !== "area" || value.editing) return null
@@ -104,7 +108,7 @@ function areaDraft() {
 }
 function syncAreaView() {
   if (!state || outdated) return
-  const focus = state.notes.some(note => note.id === selectedNoteID && note.page.url === state.page.url && note.anchor.type === "area") ? selectedNoteID : null
+  const focus = state.notes.some(note => note.id === selectedNoteID && note.page.url === state.page.url && note.anchor.type !== "element") ? selectedNoteID : null
   const view = { tabID: state.tabID, url: state.page.url, focus, draft: areaDraft(), eventID: state.areaEvent?.token }
   const key = JSON.stringify(view)
   if (key === areaViewKey) return
@@ -248,7 +252,7 @@ async function performAction(action) {
     if (note.page.url !== state.page.url) {
       await call({ action: "reveal", noteID: note.id })
       await refresh()
-      if (state.page.url !== note.page.url) throw new Error("Open the note's page before editing")
+      if (state?.page.url !== note.page.url) throw new Error("Open the note's page before editing")
     }
     openComposer({ anchor: note.anchor, kind: note.kind, comment: note.comment, editing: note })
   } else if (action.type === "delete") await deleteNote(action.id)
@@ -289,7 +293,12 @@ function renderComposer() {
   renderEmpty()
   if (!value) return
   $("composer-title").textContent = value.editing ? "Edit note" : "New note"
-  $("quote").textContent = targetLabel(value.anchor)
+  const anchor = value.anchor
+  let description = targetLabel(anchor)
+  if (anchor.type === "element" && anchor.element && anchor.element !== anchor.quote) {
+    description = anchor.element.endsWith(` "${anchor.quote}"`) ? anchor.element : `${anchor.element} · ${anchor.quote}`
+  }
+  $("quote").textContent = description
   if ($("comment").value !== value.comment) $("comment").value = value.comment
   for (const button of $("kind").querySelectorAll("button")) {
     const selected = button.dataset.kind === value.kind
@@ -351,19 +360,26 @@ function renderNotes() {
     target.className = "note-target"; target.setAttribute("aria-label", `Show note ${index + 1} on page`)
     target.append(make("span", targetLabel(note.anchor).slice(0, 200)), icon("reveal"))
     target.onfocus = () => {
-      if (note.anchor.type === "area" && note.page.url === state.page.url && selectedNoteID !== note.id) {
+      if (note.anchor.type !== "element" && note.page.url === state.page.url && selectedNoteID !== note.id) {
         selectedNoteID = note.id; renderNotes(); syncAreaView()
       }
     }
     target.onclick = () => run("reveal", async () => {
       await call({ action: "reveal", url: state.page.url, noteID: note.id }); selectedNoteID = note.id
-      await refresh(); status(`${note.anchor.type === "area" ? "Area" : "Element"} highlighted on the page`); renderNotes()
+      await refresh()
+      const targetName = { area: "Area", element: "Element", text: "Phrase" }[note.anchor.type]
+      status(state?.anchorStates[state.notes.findIndex(item => item.id === note.id)] === "approximate"
+        ? "Phrase no longer verified. Showing its container." : `${targetName} highlighted on the page`)
+      renderNotes()
       $("notes").querySelector(`[data-note-id="${CSS.escape(note.id)}"] .note-target`)?.focus({ preventScroll: true })
     })
     const comment = make("p", note.comment); comment.className = "note-comment"
     content.append(target, comment)
     const anchorState = state.anchorStates[index]
-    if (anchorState !== "located" && anchorState !== "elsewhere") { const warning = make("p", `Element ${anchorState}. Your feedback is kept.`); warning.className = "warning"; content.append(warning) }
+    if (anchorState !== "located" && anchorState !== "elsewhere") {
+      const warning = make("p", anchorState === "approximate" ? "Approximate pin: the original phrase could not be verified." : `Element ${anchorState}. Your feedback is kept.`)
+      warning.className = "warning"; content.append(warning)
+    }
     bottom.className = "note-bottom"; meta.className = "note-meta"
     if (note.kind === "ask") meta.append(make("span", "Question"))
     const edit = make("button", "Edit"), remove = make("button")
@@ -433,11 +449,15 @@ function render() {
   controls()
 }
 function scheduleRefresh() { clearTimeout(scheduledRefresh); scheduledRefresh = setTimeout(() => refresh(), 30) }
-async function refresh() {
-  const request = ++refreshID
+function refresh() {
+  latestRefresh = readPage(++refreshID)
+  return latestRefresh
+}
+async function readPage(request) {
   try {
     const next = await call({ action: "current" })
-    if (request !== refreshID) return
+    // An action awaiting a superseded read still needs the winning state.
+    if (request !== refreshID) return latestRefresh
     if (next.protocol !== PROTOCOL) { markOutdated(); return }
     if (state?.tabID !== next.tabID || state?.page.url !== next.page.url) {
       pendingAction = null; selectedNoteID = null; pendingFocus = null; if (notice?.page) notice = null
@@ -466,7 +486,8 @@ async function refresh() {
     applyAreaEvent(next.areaEvent)
     render()
   } catch (error) {
-    if (request !== refreshID || error.code === "outdated") return
+    if (request !== refreshID) return latestRefresh
+    if (error.code === "outdated") return
     state = null; $("page-error").hidden = false; $("page-error").textContent = error.message
     controls()
   }
@@ -497,7 +518,8 @@ function sortedSessions() {
 }
 function sessionRow(target, offline = false) {
   const button = make("button"); button.type = "button"; button.className = "session-row"; button.dataset.targetId = target.id
-  button.setAttribute("aria-pressed", String(target.id === destination?.id)); button.title = `${target.title}\n${target.directory}`
+  const chosen = target.id === destination?.id || sameSession(target, destination)
+  button.setAttribute("aria-pressed", String(chosen)); button.title = `${target.title}\n${target.directory}`
   button.disabled = offline || locked() || outdated
   const time = offline ? "disconnected" : sessionSort === "created" ? target.created && `created ${ago(target.created)}` : ago(recency(target))
   const title = make("span", target.title), meta = make("span", [target.provider?.toUpperCase(), time, folder(target.directory)].filter(Boolean).join(" · "))
@@ -512,14 +534,19 @@ function renderSessions() {
   const limited = !query && !showAllSessions && matches.length > RECENT_SESSIONS
   const focused = document.activeElement?.closest?.("#targets [data-target-id]")?.dataset.targetId
   const rows = (limited ? matches.slice(0, RECENT_SESSIONS) : matches).map(target => sessionRow(target))
-  if (destination && !query && !targets.some(target => target.id === destination.id)) rows.unshift(sessionRow(destination, true))
+  // The same session can reappear under a newer receiver id; do not offer it twice or call it offline.
+  if (destination && !query && !targets.some(target => target.id === destination.id || sameSession(target, destination))) rows.unshift(sessionRow(destination, true))
   if (!rows.length) { const empty = make("p", query ? "No matching sessions." : "No live sessions."); empty.className = "hint"; rows.push(empty) }
   $("targets").replaceChildren(...rows)
   if (focused) $("targets").querySelector(`[data-target-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
   const expandable = !query && matches.length > RECENT_SESSIONS
   $("show-all-sessions").hidden = !expandable
   $("show-all-sessions").textContent = showAllSessions ? "Show recent only" : `Show all ${matches.length}`
-  $("workspaces").replaceChildren(...workspaces.filter(target => !query || target.directory.toLowerCase().includes(query)).map(target => {
+  const visibleWorkspaces = workspaces.filter(target => !query || target.directory.toLowerCase().includes(query))
+  const key = JSON.stringify(visibleWorkspaces.map(({ id, directory }) => [id, directory]))
+  if (key === workspaceRowsKey) return
+  workspaceRowsKey = key
+  $("workspaces").replaceChildren(...visibleWorkspaces.map(target => {
     const button = make("button"); button.type = "button"; button.className = "session-row"; button.disabled = locked() || outdated
     button.title = `Create an empty session in ${target.directory} with the model selected in OpenCode`
     const title = make("span", `New session in ${folder(target.directory)}`), meta = make("span", target.directory)

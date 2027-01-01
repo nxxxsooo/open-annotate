@@ -1,4 +1,4 @@
-//! Annotate TUI: the terminal reviewer owned by `opencode-annotate`.
+//! Annotate TUI: the terminal reviewer owned by Open Annotate.
 
 mod app;
 mod archive;
@@ -15,12 +15,12 @@ mod herdr;
 mod keys;
 mod last;
 mod layout;
+mod mermaid;
 #[cfg(unix)]
 mod process_files;
 mod srcmap;
 mod store;
 mod theme;
-mod toolbar_images;
 mod tree;
 mod workspace_paths;
 mod wrap;

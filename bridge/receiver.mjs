@@ -7,7 +7,7 @@ import { encode, decodeStream } from "./wire.mjs"
 import { markdown, validateReview } from "../browser/protocol.mjs"
 import { feedbackInput } from "../delivery.mjs"
 
-export const registryRoot = () => path.join(os.homedir(), ".local/share/opencode-annotate/targets")
+export const registryRoot = () => path.join(os.homedir(), ".local/share/open-annotate/targets")
 export async function listTargets(root = registryRoot()) {
   let files
   try { files = await readdir(root) } catch (error) { if (error.code === "ENOENT") return []; throw error }
@@ -24,6 +24,20 @@ export async function listTargets(root = registryRoot()) {
     } catch { /* stale/incomplete registration is not a target */ }
   }
   return results
+}
+// A session can hold several receivers (TUI and server plugin); discovery keeps the one that can
+// create sessions (the TUI's), else the newest.
+export function dedupeTargets(targets) {
+  const sessions = new Map(), result = []
+  for (const target of targets) {
+    if (!target.sessionID) { result.push(target); continue }
+    const key = `${target.provider || "opencode"}:${target.sessionID}`
+    const index = sessions.get(key)
+    if (index === undefined) { sessions.set(key, result.length); result.push(target); continue }
+    const kept = result[index]
+    if (!!target.canCreate !== !!kept.canCreate ? target.canCreate : (target.registered ?? 0) > (kept.registered ?? 0)) result[index] = target
+  }
+  return result
 }
 export async function createReceiver({ sessionID, title, directory, provider = "opencode", deliver, client, getInfo, createSession, root = registryRoot(), resume = true, onError = () => {} }) {
   await mkdir(root, { recursive: true, mode: 0o700 }); await chmod(root, 0o700)

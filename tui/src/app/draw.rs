@@ -7,11 +7,11 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use super::compose::WRAP_WIDTH;
-use super::{App, BUTTONS, Focus, GUTTER, Geometry, Mode, TOOLBAR, Tool, glyph, label};
+use super::{App, Focus, GUTTER, Geometry, Mode, SEPARATOR, SEPARATOR_BEFORE, TOOLBAR, Tool, glyph, label};
 use crate::keys::Action;
 use crate::theme::palette;
 use crate::wrap::wrap_line;
@@ -63,14 +63,28 @@ impl App {
 
         let show_tree = self.tree_shown(area.width) || (self.tree.is_some() && self.focus == Focus::Tree);
         let tree_width = if show_tree { TREE_WIDTH } else { 0 };
-        let rail_width = if area.width.saturating_sub(tree_width) >= RAIL_MIN_TOTAL_WIDTH {
+        let mut rail_width = if area.width.saturating_sub(tree_width) >= RAIL_MIN_TOTAL_WIDTH {
             (area.width * 3 / 10).clamp(RAIL_MIN_WIDTH, RAIL_WIDTH)
         } else {
             0
         };
         // `[ui] doc_width` caps the text; the columns it leaves sit between it and the rail.
-        let room = body.width.saturating_sub(tree_width + GUTTER + u16::from(rail_width > 0) + rail_width);
-        let doc_width = if self.ui.doc_width == 0 { room } else { room.min(self.ui.doc_width) };
+        let text_width = |rail: u16| {
+            let room = body.width.saturating_sub(tree_width + GUTTER + u16::from(rail > 0) + rail);
+            if self.ui.doc_width == 0 { room } else { room.min(self.ui.doc_width) }
+        };
+        let mut doc_width = text_width(rail_width);
+        // The rail narrows to its minimum when that lets more diagrams draw.
+        if rail_width > RAIL_MIN_WIDTH {
+            let wide = text_width(RAIL_MIN_WIDTH);
+            let layout = &self.open.layout;
+            if wide > doc_width
+                && layout.drawable_at(usize::from(wide)) > layout.drawable_at(usize::from(doc_width.max(20)))
+            {
+                rail_width = RAIL_MIN_WIDTH;
+                doc_width = wide;
+            }
+        }
         let [tree, gutter, doc, _gap, rail] = Layout::horizontal([
             Constraint::Length(tree_width),
             Constraint::Length(GUTTER),
@@ -83,8 +97,17 @@ impl App {
 
         if self.open.layout.width != usize::from(doc.width) {
             self.open.layout.reflow(usize::from(doc.width));
+            let target = self.diagram_target;
+            let pending = self.pending.take().filter(|p| p.diagram.is_some());
             self.clear_selection();
             self.scroll_by(0);
+            if let Some(target) = target {
+                self.select_diagram_target(target);
+                self.pending = pending.map(|mut p| {
+                    p.at = self.diagram_anchor(target);
+                    p
+                });
+            }
         }
 
         self.draw_header(frame, header);
@@ -99,8 +122,7 @@ impl App {
         }
         self.draw_footer(frame, footer);
         match &self.mode {
-            Mode::Compose => self.draw_compose(frame, &self.compose_title("comment")),
-            Mode::Edit(_) => self.draw_compose(frame, &self.compose_title("edit")),
+            Mode::Compose | Mode::Edit(_) => self.draw_compose(frame),
             Mode::Browse if self.pending.is_some() => self.draw_toolbar(frame),
             Mode::Pick => self.draw_pick(frame),
             Mode::FileSearch => self.draw_file_search(frame),
@@ -174,6 +196,12 @@ impl App {
             let row_index = self.scroll + usize::from(y);
             let Some(block) = self.open.layout.block_at_row(row_index) else { continue };
             let Some(row) = self.open.layout.row(row_index) else { continue };
+            let rendered = self.open.layout.blocks.get(block);
+            let targets =
+                self.open.doc.blocks.get(block).and_then(|b| b.diagram.as_ref()).map(|d| &d.targets[..]);
+            let target_at = |col: usize| {
+                rendered.and_then(|b| b.target_at(row_index, col)).and_then(|index| targets?.get(index))
+            };
             let screen_y = doc.y + y;
             buf.set_line(doc.x, screen_y, &row.line, doc.width);
 
@@ -187,9 +215,19 @@ impl App {
             let mut row_has_annotation = false;
             for (col, cell) in row.cells.iter().enumerate().take(usize::from(doc.width)) {
                 let Some(offset) = cell else { continue };
+                let target = target_at(col);
+                let identity = target.map(crate::mermaid::Target::identity);
                 let kind = placed
                     .iter()
-                    .filter(|p| p.range.contains(offset))
+                    .filter(|p| match (target, p.annotation.anchor.other.get("mermaid")) {
+                        (Some(target), Some(saved)) => {
+                            *p.range == target.range
+                                && identity.as_deref() == Some(p.annotation.anchor.rendered())
+                                && saved.get("label").and_then(serde_json::Value::as_str)
+                                    == Some(&target.label)
+                        }
+                        _ => p.range.contains(offset),
+                    })
                     .map(crate::store::Placed::kind)
                     .max_by_key(|&k| priority(k));
                 let Some(kind) = kind else { continue };
@@ -213,6 +251,28 @@ impl App {
                 }
             }
 
+            if doc_focused
+                && block == self.selected
+                && let Some(index) = self.diagram_target
+            {
+                // A drawn target lights up where it is drawn; a listed one lights its row.
+                let drawn: Vec<_> =
+                    rendered.into_iter().flat_map(|b| b.drawn(index, row_index)).cloned().collect();
+                let listed = rendered.is_some_and(|b| b.target_rows.get(index) == Some(&row_index));
+                for cols in drawn {
+                    let start = cols.start.min(usize::from(doc.width)) as u16;
+                    let end = cols.end.min(usize::from(doc.width)) as u16;
+                    let rect =
+                        Rect { x: doc.x + start, y: screen_y, width: end.saturating_sub(start), height: 1 };
+                    buf.set_style(rect, palette().selection);
+                }
+                if listed {
+                    buf.set_style(
+                        Rect { x: doc.x, y: screen_y, width: doc.width, height: 1 },
+                        palette().selection,
+                    );
+                }
+            }
             // Keyboard cursor, visible while roaming or selecting with the keyboard.
             if doc_focused
                 && (self.roam || self.selection.is_some_and(|s| s.dragging))
@@ -254,32 +314,27 @@ impl App {
     }
 
     fn draw_toolbar(&mut self, frame: &mut Frame) {
-        if self.toolbar_images.is_some() {
-            self.draw_image_toolbar(frame);
-            return;
-        }
-        let labels: Vec<String> = TOOLBAR[..BUTTONS]
-            .iter()
-            .map(|(g, l, a, _)| {
-                let key = self.keys.hint(*a);
-                let key = if key.is_empty() { String::new() } else { format!(" ({key})") };
-                let label = if l.is_empty() { String::new() } else { format!(" {l}") };
-                format!(" {g}{label}{key} ")
-            })
-            .collect();
         let doc = self.geometry.doc;
         if doc.width <= 1 || doc.height == 0 {
             return;
         }
-        let mut items = TOOLBAR.map(|_| Rect::default());
+        // Every glyph is a button; a muted one-cell rule parts the two groups.
+        let mut cells: Vec<(String, Option<usize>)> = Vec::with_capacity(TOOLBAR.len() + 1);
+        for (index, (glyph, ..)) in TOOLBAR.iter().enumerate() {
+            if index == SEPARATOR_BEFORE {
+                cells.push((SEPARATOR.to_owned(), None));
+            }
+            cells.push((format!(" {glyph} "), Some(index)));
+        }
         let (mut x, mut y, mut width) = (1, 0, 0);
-        for (label, item) in labels.iter().zip(items.iter_mut()) {
+        let mut rects: Vec<Rect> = Vec::with_capacity(cells.len());
+        for (label, _) in &cells {
             let w = (label.width() as u16).min(doc.width - 1);
             if x > 1 && x + w > doc.width {
                 x = 1;
                 y += 1;
             }
-            *item = Rect::new(x, y, w, 1);
+            rects.push(Rect::new(x, y, w, 1));
             x += w;
             width = width.max(x);
         }
@@ -287,133 +342,91 @@ impl App {
         frame.render_widget(Clear, rect);
         let buf = frame.buffer_mut();
         buf.set_style(rect, Style::new().bg(palette().toolbar_bg));
-        for ((label, tool), item) in labels.iter().zip(TOOLBAR.iter()).zip(items.iter_mut()) {
-            if item.y >= rect.height {
-                *item = Rect::default();
-                continue;
-            }
-            item.x += rect.x;
-            item.y += rect.y;
-            let style = Style::new().fg(tool_accent(tool.3)).bg(palette().toolbar_bg).bold();
-            buf.set_span(item.x, item.y, &Span::styled(label.as_str(), style), item.width);
-        }
-        self.geometry.toolbar = Some(items);
-    }
-
-    /// One-row artwork with the existing key beside it. Only complete, visible buttons
-    /// get hit targets; a tiny viewport never leaves invisible actions in the document.
-    fn draw_image_toolbar(&mut self, frame: &mut Frame) {
-        let Some(images) = self.toolbar_images.as_ref() else { return };
-        let doc = self.geometry.doc.intersection(frame.area());
-        if doc.height < images.size.height || doc.width == 0 {
-            return;
-        }
-        let labels: Vec<_> = TOOLBAR[..BUTTONS]
-            .iter()
-            .map(|(_, _, action, _)| {
-                let key = self.keys.hint(*action);
-                if key.is_empty() { String::new() } else { format!("({key})") }
-            })
-            .collect();
         let mut items = TOOLBAR.map(|_| Rect::default());
-        let (mut x, mut y, mut width) = (1, 0, 0);
-        for (label, item) in labels.iter().zip(items.iter_mut()) {
-            let button_width = images.size.width + 1 + label.width() as u16;
-            if button_width + 2 > doc.width {
+        for ((label, slot), cell) in cells.iter().zip(rects.iter_mut()) {
+            if cell.y >= rect.height {
                 continue;
             }
-            if x > 1 && x + button_width + 1 > doc.width {
-                x = 1;
-                y += images.size.height;
-            }
-            if y + images.size.height > doc.height {
-                break;
-            }
-            *item = Rect::new(x, y, button_width, images.size.height);
-            x += button_width + 1;
-            width = width.max(x);
+            cell.x += rect.x;
+            cell.y += rect.y;
+            let style = if let Some(index) = slot {
+                let Some(tool) = TOOLBAR.get(*index).map(|item| item.3) else { continue };
+                if let Some(item) = items.get_mut(*index) {
+                    *item = *cell;
+                }
+                Style::new().fg(tool_accent(tool)).bg(palette().toolbar_bg).bold()
+            } else {
+                Style::new().fg(palette().idle_fg).bg(palette().toolbar_bg)
+            };
+            buf.set_span(cell.x, cell.y, &Span::styled(label.as_str(), style), cell.width);
         }
-        if width == 0 {
-            return;
-        }
-        let height = items.iter().map(|item| item.bottom()).max().unwrap_or(0);
-        let Some(rect) = self.float_origin(height, width) else { return };
-        let rect = rect.intersection(doc);
-        frame.render_widget(Clear, rect);
-        frame.buffer_mut().set_style(rect, Style::new().bg(palette().toolbar_bg));
-        for (((label, tool), item), artwork) in
-            labels.iter().zip(TOOLBAR.iter()).zip(items.iter_mut()).zip(&images.artwork)
-        {
-            if item.is_empty() {
-                continue;
-            }
-            item.x += rect.x;
-            item.y += rect.y;
-            if item.intersection(rect) != *item {
-                *item = Rect::default();
-                continue;
-            }
-            let image = Rect::new(item.x, item.y, images.size.width, images.size.height);
-            artwork.render(image, frame.buffer_mut());
-            let style = Style::new().fg(tool_accent(tool.3)).bg(palette().toolbar_bg).bold();
-            frame.buffer_mut().set_span(
-                image.right() + 1,
-                item.y,
-                &Span::styled(label.as_str(), style),
-                label.width() as u16,
-            );
+        let hovered = self
+            .pointer
+            .and_then(|point| items.iter().zip(TOOLBAR.iter()).find(|(item, _)| item.contains(point.into())));
+        if let Some((item, &(_, name, action, tool))) = hovered {
+            let key = self.keys.hint(action);
+            let tip = if key.is_empty() { format!(" {name} ") } else { format!(" {name} · {key} ") };
+            let width = (tip.width() as u16).min(doc.width);
+            let y =
+                if rect.y > doc.y { rect.y - 1 } else { rect.bottom().min(doc.bottom().saturating_sub(1)) };
+            let x = item.x.min(doc.right().saturating_sub(width));
+            let tip_rect = Rect::new(x, y, width, 1);
+            frame.render_widget(Clear, tip_rect);
+            let style = Style::new().fg(palette().toolbar_bg).bg(tool_accent(tool));
+            frame.buffer_mut().set_span(x, y, &Span::styled(tip.as_str(), style), width);
         }
         self.geometry.toolbar = Some(items);
     }
 
-    /// The compose box: at the pending selection when there is one, else over the rail
-    /// bubble being edited, else centered.
-    /// The compose box title; the Shift+Enter hint appears only when the terminal
-    /// actually distinguishes it, so the hint is never a lie.
-    fn compose_title(&self, verb: &str) -> String {
-        let newline = if self.shift_enter { "shift+enter new line" } else { "alt+enter new line" };
-        // In a hosted review the send chord is the one-step way back, so the title names it.
-        let send = match self.keys.chord_hint(Action::Send) {
-            key if self.is_hosted() && !key.is_empty() => format!(" \u{b7} {key} sends"),
-            _ => String::new(),
-        };
-        format!(" {verb} \u{b7} enter saves{send} \u{b7} {newline} \u{b7} esc cancels ")
-    }
-
-    fn draw_compose(&self, frame: &mut Frame, title: &str) {
-        let (lines, cursor_row, cursor_col) = self.compose.wrapped(WRAP_WIDTH);
-        let content_rows = lines.len().clamp(1, 8);
-        let height = content_rows as u16 + 2;
+    /// Anchor to the selection, the rail bubble being edited, or the viewport center.
+    fn compose_rect(&self, area: Rect, height: u16) -> Rect {
+        let area = self.viewport(area);
         let rect = self
             .float_origin(height, COMPOSE_WIDTH)
             .or_else(|| self.edit_origin(height, COMPOSE_WIDTH))
             .unwrap_or_else(|| {
-                let area = self.viewport(frame.area());
                 let width = COMPOSE_WIDTH.min(area.width);
                 Rect { x: area.x + (area.width - width) / 2, y: area.y + area.height / 2, width, height }
             });
-        frame.render_widget(Clear, rect);
-        let boxed = Block::default()
-            .borders(Borders::ALL)
+        Rect { y: rect.y.clamp(area.y, area.bottom().saturating_sub(height)), ..rect }.intersection(area)
+    }
+
+    fn draw_compose(&mut self, frame: &mut Frame) {
+        let area = frame.area();
+        if area.height < 3 {
+            return;
+        }
+        let width = self.compose_rect(area, 3).width;
+        // Keep one cell of left padding when space allows, and at least one text cell.
+        let padding = u16::from(width > 3);
+        let text_width = width.saturating_sub(2 + padding);
+        if text_width == 0 {
+            return;
+        }
+        let (lines, cursor_row, cursor_col) = self.compose.wrapped(usize::from(text_width));
+        let content_rows = lines.len().min(usize::from((area.height - 2).min(8)));
+        let rect = self.compose_rect(area, content_rows as u16 + 2);
+        let boxed = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(Style::new().fg(palette().comment))
-            .title(Span::styled(title.to_owned(), Style::new().dim()));
+            .padding(Padding::left(padding));
         let inner = boxed.inner(rect);
+        self.geometry.compose = inner;
+        frame.render_widget(Clear, rect);
         frame.render_widget(boxed, rect);
         // Keep the cursor's row visible when the comment is taller than the box.
         let scroll = cursor_row.saturating_sub(content_rows - 1);
         for (i, line) in lines.iter().skip(scroll).take(content_rows).enumerate() {
-            let row = Rect {
-                x: inner.x + 1,
-                y: inner.y + i as u16,
-                width: inner.width.saturating_sub(1),
-                height: 1,
-            };
-            frame.render_widget(Paragraph::new(Line::from(line.clone())), row);
+            frame.buffer_mut().set_stringn(
+                inner.x,
+                inner.y + i as u16,
+                line,
+                usize::from(inner.width),
+                Style::new(),
+            );
         }
-        let cursor_x = inner.x + 1 + cursor_col as u16;
-        let cursor_y = inner.y + (cursor_row - scroll) as u16;
-        frame.set_cursor_position((cursor_x.min(inner.right().saturating_sub(1)), cursor_y));
+        // The physical cursor is the caret, including when the terminal anchors IME preedit to it.
+        frame.set_cursor_position((inner.x + cursor_col as u16, inner.y + (cursor_row - scroll) as u16));
     }
 
     fn edit_origin(&self, height: u16, width: u16) -> Option<Rect> {
@@ -490,16 +503,10 @@ impl App {
         self.geometry.bubbles = bubbles;
     }
 
-    /// The selection's key help names only the actions without a toolbar button; the buttons
-    /// already show their own keys. `done` and `get` save acknowledgements; `Esc` dismisses.
+    /// The selection's footer names only how to leave it: every preset, including what?,
+    /// delete and copy, is a toolbar button whose key the hover tip shows.
     fn pending_help(&self) -> Vec<Option<String>> {
-        let key = |action, label| self.keys.labelled(action, label);
-        vec![
-            key(Action::What, "what?"),
-            key(Action::Delete, "delete"),
-            key(Action::Copy, "copy"),
-            key(Action::Back, "dismiss"),
-        ]
+        vec![self.keys.labelled(Action::Back, "dismiss")]
     }
 
     fn draw_footer(&mut self, frame: &mut Frame, mut area: Rect) {
@@ -530,6 +537,10 @@ impl App {
         // The status leads: it is the transient half of the line, and the name and counters
         // it pushes right are on screen for the whole session anyway.
         let mut parts: Vec<String> = self.status.iter().cloned().collect();
+        let has_diagram = self.open.doc.blocks.iter().any(|b| b.diagram.is_some());
+        if has_diagram && self.status.is_none() {
+            parts.push("Mermaid: B open in browser · M source · D targets".into());
+        }
         parts.extend([
             self.open.source.name.clone(),
             format!(
@@ -619,7 +630,8 @@ impl App {
         let help = if help.is_empty() { String::new() } else { format!("{} ", help.join(" · ")) };
         // The status must stay readable at any width, so the key help yields columns to it
         // (and is clipped) rather than the other way round.
-        let status_width = self.status.as_ref().map_or(0, |s| s.width() + 1) as u16;
+        let status_width =
+            self.status.as_ref().map_or(if has_diagram { 49 } else { 0 }, |s| s.width() + 1) as u16;
         let help_width = (help.width() as u16).min(area.width.saturating_sub(status_width.max(10)));
         let [left_area, right_area] =
             Layout::horizontal([Constraint::Min(10), Constraint::Length(help_width)]).areas(area);

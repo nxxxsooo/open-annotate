@@ -1,7 +1,7 @@
 //! User configuration: one small TOML file, strict about what it accepts.
 //!
-//! `$PLANNOTATOR_TUI_CONFIG` → `$XDG_CONFIG_HOME/opencode-annotate/tui.toml` →
-//! `~/.config/opencode-annotate/tui.toml`. A missing file means defaults. An unknown key is an
+//! `$PLANNOTATOR_TUI_CONFIG` → `$XDG_CONFIG_HOME/open-annotate/tui.toml` →
+//! `~/.config/open-annotate/tui.toml`. A missing file means defaults. An unknown key is an
 //! error that names the key, so a typo never silently falls back to a default.
 
 use std::fmt;
@@ -61,35 +61,6 @@ pub(crate) struct UiConfig {
     /// Widest the document's text gets; spare columns sit between it and the rail. Zero
     /// lets the document take every column the rail leaves.
     pub(crate) doc_width: u16,
-    /// Local-only artwork directory. Nothing is bundled with the executable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) toolbar_images: Option<PathBuf>,
-    /// Explicit assertion that the terminal supports Kitty Unicode placeholders.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) toolbar_image_protocol: Option<String>,
-    /// Optional [width, height] of a terminal cell in pixels; otherwise use `window_size`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) toolbar_image_cell_size: Option<[u16; 2]>,
-}
-
-impl UiConfig {
-    pub(crate) fn validate_toolbar_images(&self) -> Result<()> {
-        match (&self.toolbar_images, self.toolbar_image_protocol.as_deref()) {
-            (None, None) if self.toolbar_image_cell_size.is_none() => return Ok(()),
-            (Some(path), Some("kitty")) if path.is_absolute() => {}
-            _ => anyhow::bail!(
-                "[ui] toolbar images require an absolute toolbar_images directory and \
-                 toolbar_image_protocol = \"kitty\"; remove all toolbar_image* keys to disable"
-            ),
-        }
-        if let Some([width, height]) = self.toolbar_image_cell_size {
-            anyhow::ensure!(
-                (1..=256).contains(&width) && (1..=256).contains(&height),
-                "[ui] toolbar_image_cell_size must be [width, height], each in 1..=256"
-            );
-        }
-        Ok(())
-    }
 }
 
 /// How plannotator-tui opens inside Herdr.
@@ -180,16 +151,15 @@ pub(crate) fn config_path(env: impl Fn(&str) -> Option<String>, home: &Path) -> 
     }
     #[cfg(windows)]
     if let Some(appdata) = env("APPDATA").map(PathBuf::from).filter(|p| p.is_absolute()) {
-        return appdata.join("opencode-annotate").join("tui.toml");
+        return appdata.join("open-annotate").join("tui.toml");
     }
     let xdg = env("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-    xdg.unwrap_or_else(|| home.join(".config")).join("opencode-annotate").join("tui.toml")
+    xdg.unwrap_or_else(|| home.join(".config")).join("open-annotate").join("tui.toml")
 }
 
 impl Config {
     pub(crate) fn parse(text: &str) -> Result<Self> {
         let config: Self = toml::from_str(text).map_err(|e| anyhow::anyhow!("{}", e.message().trim()))?;
-        config.ui.validate_toolbar_images()?;
         Ok(config)
     }
 
@@ -253,7 +223,7 @@ mod tests {
         let lookup = |k: &str| (k == "APPDATA").then(|| r"C:\Users\u\AppData\Roaming".to_owned());
         assert_eq!(
             config_path(lookup, Path::new(r"C:\Users\u")),
-            PathBuf::from(r"C:\Users\u\AppData\Roaming\opencode-annotate\tui.toml")
+            PathBuf::from(r"C:\Users\u\AppData\Roaming\open-annotate\tui.toml")
         );
     }
 
@@ -273,17 +243,14 @@ mod tests {
         );
         assert_eq!(
             config_path(lookup(&[("XDG_CONFIG_HOME", "/x")]), home),
-            PathBuf::from("/x/opencode-annotate/tui.toml")
+            PathBuf::from("/x/open-annotate/tui.toml")
         );
         // A relative XDG_CONFIG_HOME is ignored, as the spec requires.
         assert_eq!(
             config_path(lookup(&[("XDG_CONFIG_HOME", "rel")]), home),
-            PathBuf::from("/home/u/.config/opencode-annotate/tui.toml")
+            PathBuf::from("/home/u/.config/open-annotate/tui.toml")
         );
-        assert_eq!(
-            config_path(lookup(&[]), home),
-            PathBuf::from("/home/u/.config/opencode-annotate/tui.toml")
-        );
+        assert_eq!(config_path(lookup(&[]), home), PathBuf::from("/home/u/.config/open-annotate/tui.toml"));
     }
 
     #[test]

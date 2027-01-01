@@ -165,7 +165,7 @@ Preview verification is recorded in that directory's `review/checks.md`, with te
 
 ## Verification and delivery
 
-Use the real isolated browser harness and focused meaningful regressions for the discovered failures. Run `npm run check`, `npm run test:browser`, and the required isolated smoke test for the final change. Use an installed Chromium executable where the default Playwright browser is absent. Preview simulations supplement but do not replace actual extension checks.
+Use the real isolated browser harness and focused meaningful regressions for the discovered failures. Run `npm run check`, `npm run test:browser`, and the required isolated smoke test for the final change. Drive the installed Google Chrome over CDP with a fresh headless profile. Preview simulations supplement but do not replace actual extension checks.
 
 After implementation acceptance, follow `docs/releasing.md` and the project's delivery workflow, preserving the npm files allowlist and separately checking published versus locally installed versions. Production implementation begins only after approval of this contract and the requested preview.
 
