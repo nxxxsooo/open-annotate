@@ -9,11 +9,15 @@ mod delivery;
 mod doc;
 mod export;
 mod file_search;
+#[cfg(unix)]
+mod hc;
 mod herdr;
 mod keys;
 mod last;
 mod layout;
 mod mermaid;
+#[cfg(unix)]
+mod process_files;
 mod srcmap;
 mod store;
 mod theme;

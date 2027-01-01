@@ -3,15 +3,16 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use plannotator_tui_hosts::{hermes, opencode};
+use plannotator_tui_hosts::{antigravity, commandcode, hermes, opencode};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Roots {
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Roots {
     pub(super) home: PathBuf,
-    pub(super) claude_config: PathBuf,
-    pub(super) codex_home: PathBuf,
+    pub(crate) claude_config: PathBuf,
+    pub(crate) codex_home: PathBuf,
     pub(super) copilot_home: PathBuf,
     pub(super) factory_config: PathBuf,
+    pub(crate) antigravity_home: PathBuf,
     pi_session_dir: Option<PathBuf>,
     pi_agent_dir: Option<PathBuf>,
     hermes_home: PathBuf,
@@ -20,12 +21,12 @@ pub(super) struct Roots {
 }
 
 impl Roots {
-    pub(super) fn from_env() -> Self {
+    pub(crate) fn from_env() -> Self {
         let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         Self::from_lookup(home, |key| std::env::var_os(key))
     }
 
-    fn from_lookup(home: PathBuf, env: impl Fn(&str) -> Option<OsString>) -> Self {
+    pub(crate) fn from_lookup(home: PathBuf, env: impl Fn(&str) -> Option<OsString>) -> Self {
         let path = |key: &str| env(key).filter(|value| !value.is_empty()).map(PathBuf::from);
         let hermes_home = path("HERMES_HOME").unwrap_or_else(|| default_hermes_home(&home, &env));
         let xdg_data_home = path("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local").join("share"));
@@ -34,6 +35,9 @@ impl Roots {
             codex_home: path("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
             copilot_home: path("COPILOT_HOME").unwrap_or_else(|| home.join(".copilot")),
             factory_config: path("FACTORY_CONFIG_DIR").unwrap_or_else(|| home.join(".factory")),
+            antigravity_home: path("ANTIGRAVITY_CLI_HOME")
+                .or_else(|| path("ANTIGRAVITY_APP_DATA_DIR"))
+                .unwrap_or_else(|| home.join(antigravity::DEFAULT_APP_DATA_DIR)),
             pi_session_dir: path("PI_CODING_AGENT_SESSION_DIR"),
             pi_agent_dir: path("PI_CODING_AGENT_DIR"),
             hermes_home,
@@ -41,6 +45,10 @@ impl Roots {
             xdg_data_home,
             home,
         }
+    }
+
+    pub(super) fn commandcode_projects(&self) -> PathBuf {
+        self.home.join(commandcode::DEFAULT_PROJECTS_DIR)
     }
 
     pub(super) fn pi_sessions(&self, default_agent_dir: &str) -> PathBuf {
@@ -54,10 +62,10 @@ impl Roots {
     }
 
     pub(super) fn opencode_databases(&self) -> Vec<PathBuf> {
-        if let Some(db) = &self.opencode_db {
-            return vec![db.clone()];
-        }
         let data = self.xdg_data_home.join(opencode::DATA_DIR);
+        if let Some(db) = &self.opencode_db {
+            return vec![if db.file_name() == Some(db.as_os_str()) { data.join(db) } else { db.clone() }];
+        }
         let mut found: Vec<PathBuf> = std::fs::read_dir(&data)
             .map(|entries| {
                 entries
@@ -122,6 +130,14 @@ mod tests {
         assert_eq!(roots.pi_sessions(".pi/agent"), PathBuf::from("root/pi sessions"));
         assert_eq!(roots.hermes_database(), PathBuf::from("root/hermes").join(hermes::DB_FILE));
         assert_eq!(roots.opencode_databases(), vec![PathBuf::from("root/opencode/custom.db")]);
+    }
+
+    #[test]
+    fn an_opencode_database_name_is_relative_to_its_data_directory() {
+        let roots = Roots::from_lookup(PathBuf::from("home"), |key| {
+            (key == "OPENCODE_DB").then(|| "opencode.db".into())
+        });
+        assert_eq!(roots.opencode_databases(), vec![PathBuf::from("home/.local/share/opencode/opencode.db")]);
     }
 
     #[test]

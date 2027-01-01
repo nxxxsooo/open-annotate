@@ -91,6 +91,22 @@ impl App {
                 self.status = Some(format!("no agent to send to ({msg}){copied} · {retry} retry"));
                 self.derive_send_state();
             }
+            #[cfg(unix)]
+            Err(DeliveryError::Pending(msg)) => {
+                self.status = Some(format!("{msg} · notes pending · {retry} retry"));
+                self.send_state = SendState::Blocked(msg);
+            }
+            #[cfg(unix)]
+            Err(DeliveryError::Oversized(msg)) => {
+                let copied = if self.copy_fallback(&feedback.text) { " · copied to clipboard" } else { "" };
+                self.status = Some(format!("{msg}{copied} · notes pending"));
+                self.derive_send_state();
+            }
+            #[cfg(unix)]
+            Err(DeliveryError::Unconfirmed(msg)) => {
+                self.status = Some(format!("{msg} · check {target} before sending again"));
+                self.send_state = SendState::Blocked(msg);
+            }
             Err(DeliveryError::Failed(err)) => {
                 self.status = Some(format!("send failed: {err:#} · {retry} retry"));
                 self.derive_send_state();

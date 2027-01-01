@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use plannotator_tui_hosts::{Host, Message, claude, codex, copilot, droid, hermes, omp, opencode, pi};
+use plannotator_tui_hosts::{
+    Host, Message, antigravity, claude, codex, commandcode, copilot, droid, hermes, omp, opencode, pi,
+};
 
 use super::exact::ExactSession;
 
@@ -14,6 +16,8 @@ pub(super) fn explicit(
     pick: usize,
 ) -> Result<(PathBuf, Vec<Message>)> {
     match host {
+        Host::Antigravity => Ok((path.to_path_buf(), antigravity_messages(path, pick)?)),
+        Host::CommandCode => Ok((path.to_path_buf(), commandcode_messages(path, pick)?)),
         Host::ClaudeCode => Ok((path.to_path_buf(), claude_messages(path, pick)?)),
         Host::Codex if path.is_dir() => codex_thread(path, None, pick),
         Host::Codex => {
@@ -43,6 +47,9 @@ pub(super) fn exact(
     pick: usize,
 ) -> Result<(PathBuf, Vec<Message>)> {
     match (host, exact) {
+        (Host::Antigravity | Host::CommandCode, ExactSession::File(path)) => {
+            explicit(host, &path, None, pick)
+        }
         (Host::ClaudeCode, ExactSession::File(path)) => {
             let messages = claude_messages(&path, pick)?;
             Ok((path, messages))
@@ -74,6 +81,16 @@ pub(super) fn exact(
         }
         _ => bail!("internal error: exact session kind does not match {}", host.label()),
     }
+}
+
+pub(super) fn antigravity_messages(path: &Path, pick: usize) -> Result<Vec<Message>> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(antigravity::parse_messages(&text, pick))
+}
+
+pub(super) fn commandcode_messages(path: &Path, pick: usize) -> Result<Vec<Message>> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(commandcode::parse_messages(&text, pick))
 }
 
 fn required_session_id<'a>(session_id: Option<&'a str>, host: &str) -> Result<&'a str> {

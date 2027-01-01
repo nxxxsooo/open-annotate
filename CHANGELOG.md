@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Herdr.app: `annotate-tui hc last` reviews the latest reply of the AGY, OpenCode, Claude
+  Code, Codex or Pi agent in a terminal, including sub-agents, and sends the notes back with
+  `hc send`. `--newest` skips the picker and `--print` only reports the resolved session.
+- `annotate-tui last` reads two more hosts, AGY (`--host agy`, detected inside AGY shells)
+  and Command Code (`--host cmd`), and takes OpenCode, Claude Code, Copilot and other
+  transcript reader updates from plannotator-tui 0.12.0.
+
 ## 0.32.1 — Skip silent notice replies
 
 - `/annotate`, the text picker and auto-review skip replies that hold only HTML comments,

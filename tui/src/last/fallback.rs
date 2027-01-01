@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 #[cfg(unix)]
 use plannotator_tui_hosts::copilot;
-use plannotator_tui_hosts::{Host, Match, Message, claude, droid, opencode, pi};
+use plannotator_tui_hosts::{Host, Match, Message, antigravity, claude, commandcode, droid, opencode, pi};
 
 use super::LastOptions;
 use super::exact;
@@ -36,6 +36,27 @@ pub(super) fn read(
     pick: usize,
 ) -> Result<(PathBuf, Vec<Message>, Discovery)> {
     match host {
+        Host::Antigravity => {
+            if options.pid.is_none()
+                && let Ok(id) = std::env::var(antigravity::CONVERSATION_ENV)
+                && !id.trim().is_empty()
+            {
+                let session = exact::resolve(host, &id, cwd, roots)?;
+                let (path, messages) = readers::exact(host, &id, session, pick)?;
+                return Ok((path, messages, Discovery::Exact));
+            }
+            let path = antigravity::find_transcript(&roots.antigravity_home, cwd)?;
+            let messages = readers::antigravity_messages(&path, pick)?;
+            Ok((path, messages, Discovery::Folder))
+        }
+        Host::CommandCode => {
+            let projects = roots.commandcode_projects();
+            let path = commandcode::find_transcript(&projects, cwd).with_context(|| {
+                format!("no Command Code session for {} in {}", cwd.display(), projects.display())
+            })?;
+            let messages = readers::commandcode_messages(&path, pick)?;
+            Ok((path, messages, Discovery::Folder))
+        }
         Host::ClaudeCode => {
             let (path, rung) = find_claude_transcript(options.pid, cwd, roots)?;
             let messages = readers::claude_messages(&path, pick)?;
@@ -72,7 +93,7 @@ pub(super) fn read(
             "OMP session discovery without an exact path or id is unsupported; pass --session or --session-id"
         ),
         Host::Hermes => bail!("hermes needs a session id (Herdr provides it; or pass --session-id)"),
-        Host::OpenCode => opencode_for_cwd(cwd, roots, pick),
+        Host::OpenCode => bail!("internal error: OpenCode discovery requires session metadata"),
     }
 }
 
@@ -92,25 +113,8 @@ fn discovery_of(rung: Match) -> Discovery {
 /// Codex keeps its subagents' rollouts (reviews, guardians) open too; those are ignored.
 #[cfg(target_os = "linux")]
 fn find_codex_transcript(pid: u32) -> Result<PathBuf> {
-    let directory = PathBuf::from(format!("/proc/{pid}/fd"));
-    let entries = std::fs::read_dir(&directory)
-        .with_context(|| format!("reading Codex process {pid} descriptors in {}", directory.display()))?;
-    let mut transcripts = std::collections::BTreeSet::new();
-    for entry in entries {
-        let entry = entry.with_context(|| format!("reading {}", directory.display()))?;
-        // Descriptors can close between readdir and readlink.
-        let Ok(path) = std::fs::read_link(entry.path()) else { continue };
-        if path.extension().is_some_and(|extension| extension == "jsonl")
-            && path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("rollout-"))
-            && path.is_file()
-            && !plannotator_tui_hosts::codex::is_subagent(&path)
-        {
-            transcripts.insert(path);
-        }
-    }
+    // Standalone `--pid` selects a single file; hc instead identifies one thread.
+    let transcripts = crate::process_files::codex_rollouts(pid)?;
     if transcripts.len() != 1 {
         bail!(
             "Codex process {pid} has {} open transcripts; pass --session or --session-id to select one",
@@ -201,7 +205,7 @@ fn process_table() -> Vec<(u32, u32)> {
         .unwrap_or_default()
 }
 
-fn opencode_for_cwd(cwd: &Path, roots: &Roots, pick: usize) -> Result<(PathBuf, Vec<Message>, Discovery)> {
+pub(super) fn opencode_session_for_cwd(cwd: &Path, roots: &Roots) -> Result<(PathBuf, opencode::Found)> {
     let databases = roots.opencode_databases();
     let mut best: Option<(PathBuf, opencode::Found)> = None;
     for database in &databases {
@@ -211,11 +215,9 @@ fn opencode_for_cwd(cwd: &Path, roots: &Roots, pick: usize) -> Result<(PathBuf, 
             best = Some((database.clone(), found));
         }
     }
-    let (database, found) = best.with_context(|| {
+    best.with_context(|| {
         format!("no OpenCode session for {} in {}", cwd.display(), exact::describe(&databases))
-    })?;
-    let messages = opencode::messages_for_session(&database, &found.id, found.schema, pick)?;
-    Ok((database, messages, Discovery::Folder))
+    })
 }
 
 #[cfg(test)]

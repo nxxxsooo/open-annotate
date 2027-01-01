@@ -32,8 +32,20 @@ pub(crate) fn locate(options: &LastOptions) -> Result<Located> {
         Some(path) if !host_named(options) => sniff(&head(path)?).map_or_else(|| host_for(options), Ok)?,
         _ => host_for(options)?,
     };
+    let mut located = locate_in(options, host, session, &agent_cwd()?, &Roots::from_env())?;
+    located.messages.retain(|message| message.role == Role::Assistant);
+    Ok(located)
+}
+
+pub(super) fn locate_in(
+    options: &LastOptions,
+    host: Host,
+    session: Option<PathBuf>,
+    cwd: &Path,
+    roots: &Roots,
+) -> Result<Located> {
     let pick = options.pick.max(1);
-    let roots = Roots::from_env();
+    let mut inferred_id = None;
     let (transcript, messages, discovery) = if let Some(path) = session {
         // An id given next to a path is validated like any other before a reader sees it.
         let supplied =
@@ -43,20 +55,25 @@ pub(crate) fn locate(options: &LastOptions) -> Result<Located> {
     } else if let Some(id) = options.session_id.as_deref() {
         // Validation precedes cwd lookup and every resolver filesystem access.
         let id = plannotator_tui_hosts::validate_session_id(id)?;
-        let cwd = agent_cwd()?;
-        let exact = exact::resolve(host, id, &cwd, &roots)?;
+        let exact = exact::resolve(host, id, cwd, roots)?;
         let (transcript, messages) = readers::exact(host, id, exact, pick)?;
         (transcript, messages, Discovery::Exact)
+    } else if host == Host::OpenCode {
+        let (path, found) = fallback::opencode_session_for_cwd(cwd, roots)?;
+        let messages =
+            plannotator_tui_hosts::opencode::messages_for_session(&path, &found.id, found.schema, pick)?;
+        inferred_id = Some(found.id);
+        (path, messages, Discovery::Folder)
     } else {
-        let cwd = agent_cwd()?;
-        fallback::read(host, options, &cwd, &roots, pick)?
+        fallback::read(host, options, cwd, roots, pick)?
     };
-    let messages: Vec<Message> =
-        messages.into_iter().filter(|message| message.role == Role::Assistant).collect();
-    if messages.is_empty() {
+    if !messages.iter().any(|message| message.role == Role::Assistant) {
+        if host == Host::Antigravity {
+            bail!("no text reply to review in this conversation");
+        }
         bail!("transcript {} has no assistant messages yet", transcript.display());
     }
-    let session_id = session_id_for(host, &transcript, options.session_id.as_deref());
+    let session_id = session_id_for(host, &transcript, options.session_id.as_deref()).or(inferred_id);
     Ok(Located { host, transcript, session_id, messages, discovery })
 }
 
